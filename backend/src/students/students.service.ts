@@ -62,36 +62,69 @@ export class StudentsService {
     const rawCourseStr = String(input.courseCode || '').trim();
     const cleanSearch = (str: string) => str.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-    // 1. Verify course with flexible code, name, and id matching
-    let course = mockDb.courses.find(
-      (c) =>
-        c.code.toLowerCase() === rawCourseStr.toLowerCase() ||
-        c.id.toLowerCase() === rawCourseStr.toLowerCase() ||
-        c.name.toLowerCase() === rawCourseStr.toLowerCase() ||
-        cleanSearch(c.code) === cleanSearch(rawCourseStr) ||
-        cleanSearch(c.name) === cleanSearch(rawCourseStr) ||
-        cleanSearch(c.name).includes(cleanSearch(rawCourseStr)) ||
-        cleanSearch(rawCourseStr).includes(cleanSearch(c.code)),
-    );
-
-    // Fallback: if still not found, check if first course can be used or fallback
-    if (!course) {
-      if (mockDb.courses.length > 0) {
-        course = mockDb.courses[0];
-      } else {
-        throw new BadRequestException(`Course "${input.courseCode}" is not recognized.`);
-      }
+    // 1. Verify college exists
+    const college = mockDb.colleges.find((c) => c.id === collegeId || c.code === collegeId);
+    if (!college) {
+      throw new NotFoundException(`College ${collegeId} not found`);
     }
 
-    // 2. Ensure college has this course registered in courseIds
-    const college = mockDb.colleges.find((c) => c.id === collegeId);
-    if (college) {
-      if (!college.courseIds) {
-        college.courseIds = [];
-      }
-      if (!college.courseIds.includes(course.id) && !college.courseIds.includes(course.code)) {
-        college.courseIds.push(course.id);
-      }
+    // 2. Fetch approved seat matrix / sanctioned courses for this college
+    const seatMatrix = this.getSeatMatrix(college.id, academicYear);
+    if (seatMatrix.length === 0) {
+      throw new BadRequestException(
+        `No courses are currently sanctioned for ${college.name}. Student admissions can only be enrolled after university affiliation proceedings are issued and approved.`,
+      );
+    }
+
+    // 3. Strictly validate that the course is in the college's sanctioned courses list
+    const matchedSeat = seatMatrix.find(
+      (sm) =>
+        sm.courseCode.toLowerCase() === rawCourseStr.toLowerCase() ||
+        sm.courseName.toLowerCase() === rawCourseStr.toLowerCase() ||
+        cleanSearch(sm.courseCode) === cleanSearch(rawCourseStr) ||
+        cleanSearch(sm.courseName) === cleanSearch(rawCourseStr) ||
+        cleanSearch(sm.courseName).includes(cleanSearch(rawCourseStr)) ||
+        cleanSearch(rawCourseStr).includes(cleanSearch(sm.courseCode)),
+    );
+
+    if (!matchedSeat) {
+      const allowedCourses = seatMatrix.map((s) => `"${s.courseName}" (${s.courseCode})`).join(', ');
+      throw new BadRequestException(
+        `Course "${rawCourseStr}" is NOT a sanctioned course for ${college.name}. Students can ONLY be enrolled in approved, sanctioned courses: [${allowedCourses}].`,
+      );
+    }
+
+    // 4. Resolve corresponding master course object
+    let course = mockDb.courses.find(
+      (c) =>
+        c.code.toLowerCase() === matchedSeat.courseCode.toLowerCase() ||
+        c.name.toLowerCase() === matchedSeat.courseName.toLowerCase() ||
+        cleanSearch(c.name) === cleanSearch(matchedSeat.courseName),
+    );
+
+    if (!course) {
+      course = {
+        id: `crs-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        code: matchedSeat.courseCode,
+        name: matchedSeat.courseName,
+        stream: 'UG',
+        courseGroup: 'UG',
+        degreeType: 'Degree',
+        branch: matchedSeat.courseName,
+        durationYears: 3,
+        degreeLevel: 'UG',
+        isComputer: matchedSeat.courseName.toLowerCase().includes('computer'),
+        defaultIntake: matchedSeat.sanctionedIntake || 60,
+        active: true,
+      };
+      mockDb.courses.push(course);
+    }
+
+    if (!college.courseIds) {
+      college.courseIds = [];
+    }
+    if (!college.courseIds.includes(course.id)) {
+      college.courseIds.push(course.id);
     }
 
     // Normalize Quota
@@ -123,29 +156,21 @@ export class StudentsService {
     const dob = input.dob ? String(input.dob).trim() : '2005-05-15';
     const admissionDate = input.admissionDate ? String(input.admissionDate).trim() : '2026-08-01';
 
-    // 3. Enforce Sanctioned Intake Limit from Proceedings / College Intake Matrix (soft warning or cap if proceedings exist)
-    const seatMatrix = this.getSeatMatrix(collegeId, academicYear);
-    const courseSeat = seatMatrix.find(
-      (sm) =>
-        sm.courseCode.toLowerCase() === course!.code.toLowerCase() ||
-        sm.courseName.toLowerCase() === course!.name.toLowerCase() ||
-        cleanSearch(sm.courseCode) === cleanSearch(course!.code),
-    );
-
-    if (courseSeat && courseSeat.sanctionedIntake > 0) {
-      if (courseSeat.vacantTotal <= 0) {
+    // 5. Enforce Sanctioned Intake Limit from Proceedings / College Intake Matrix
+    if (matchedSeat && matchedSeat.sanctionedIntake > 0) {
+      if (matchedSeat.vacantTotal <= 0) {
         throw new BadRequestException(
-          `Sanctioned intake limit reached for "${course.name}"! Approved intake is ${courseSeat.sanctionedIntake} seats, and ${courseSeat.filledTotal} students are already enrolled. Admissions beyond sanctioned intake are strictly prohibited.`,
+          `Sanctioned intake limit reached for "${matchedSeat.courseName}"! Approved intake is ${matchedSeat.sanctionedIntake} seats, and ${matchedSeat.filledTotal} students are already enrolled. Admissions beyond sanctioned intake are strictly prohibited.`,
         );
       }
-      if (quota === 'CONVENOR' && courseSeat.convenorCap > 0 && courseSeat.vacantCQ <= 0) {
+      if (quota === 'CONVENOR' && matchedSeat.convenorCap > 0 && matchedSeat.vacantCQ <= 0) {
         throw new BadRequestException(
-          `Convenor Quota (CQ) intake full for "${course.name}" (${courseSeat.filledCQ}/${courseSeat.convenorCap} filled).`,
+          `Convenor Quota (CQ) intake full for "${matchedSeat.courseName}" (${matchedSeat.filledCQ}/${matchedSeat.convenorCap} filled).`,
         );
       }
-      if (quota === 'MANAGEMENT' && courseSeat.managementCap > 0 && courseSeat.vacantMQ <= 0) {
+      if (quota === 'MANAGEMENT' && matchedSeat.managementCap > 0 && matchedSeat.vacantMQ <= 0) {
         throw new BadRequestException(
-          `Management Quota (MQ) intake full for "${course.name}" (${courseSeat.filledMQ}/${courseSeat.managementCap} filled).`,
+          `Management Quota (MQ) intake full for "${matchedSeat.courseName}" (${matchedSeat.filledMQ}/${matchedSeat.managementCap} filled).`,
         );
       }
     }

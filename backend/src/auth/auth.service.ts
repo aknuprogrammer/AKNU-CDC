@@ -3,17 +3,6 @@ import { JwtService } from '@nestjs/jwt';
 import { mockDb, MockUser } from '../common/mock-db';
 import { PrismaService } from '../prisma/prisma.service';
 
-const KNOWN_PRINCIPALS: Record<string, { name: string; mobile: string; collegeName?: string }> = {
-  '001': { name: 'Dr. K. Srinivas Rao', mobile: '9440123456', collegeName: 'Government Degree College (Autonomous)' },
-  '002': { name: 'Dr. P. Lakshmi Devi', mobile: '9848123456', collegeName: 'Aditya Degree College for Women' },
-  '003': { name: 'Dr. M. Satyanarayana', mobile: '9440987654', collegeName: 'SKBR College' },
-  '004': { name: 'Dr. V. Prasad', mobile: '9440112233', collegeName: 'P.R. Government Degree College' },
-  '005': { name: 'Dr. K. Ranga Rao', mobile: '9848223344', collegeName: 'VSM College of Arts & Science' },
-  '006': { name: 'Dr. G. Venkanna', mobile: '9440334455', collegeName: 'Sri YN College' },
-  '007': { name: 'Dr. Ch. Mohan', mobile: '9440445566', collegeName: 'DNR College' },
-  '008': { name: 'Dr. S. Rama Krishna', mobile: '9848556677', collegeName: 'Ideal Institute of Degree Studies' },
-};
-
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -68,38 +57,25 @@ export class AuthService {
       );
 
       if (!targetUser) {
-        // Fallback: check if it's a known demo email pattern
-        if (cleanId.includes('@aknu.edu.in')) {
-          targetUser = {
-            id: `usr-${Date.now()}`,
-            email: cleanId,
-            phone: '9848011223',
-            name: cleanId.split('@')[0].toUpperCase(),
-            role: cleanId.includes('dean') ? 'DEAN_CDC' : 'SECTION_OFFICER',
-            courseSection: 'UG',
-            isActive: true,
-          };
-          mockDb.users.push(targetUser);
-          mockDb.save();
-        } else {
-          throw new BadRequestException(`User with identifier "${identifier}" not found. Please use an official AKNU login.`);
-        }
+        throw new BadRequestException(`User with identifier "${identifier}" not found. Please use a registered AKNU account.`);
       }
     }
 
-    // Default development test OTP is '123456'
-    const code = '123456';
+    // Generate 6-digit OTP
+    const code = process.env.NODE_ENV === 'production'
+      ? String(Math.floor(100000 + Math.random() * 900000))
+      : (process.env.DEV_OTP_CODE || '123456');
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
     this.otpStore.set(cleanId, { code, expiresAt, user: targetUser });
 
-    // In a real setup, trigger DLT SMS provider and email
+    // Trigger DLT SMS provider and email
     const maskedMobile = targetUser.phone.slice(0, 2) + '******' + targetUser.phone.slice(-2);
-    this.logger.log(`[DLT SMS Provider] Sent OTP ${code} to ${maskedMobile} for ${targetUser.name}`);
+    this.logger.log(`[DLT SMS Provider] Sent OTP to ${maskedMobile} for ${targetUser.name}`);
 
     return {
       success: true,
-      message: `OTP sent to registered mobile (${maskedMobile}) & email. [Dev Mode OTP: 123456]`,
+      message: `OTP sent to registered mobile (${maskedMobile}) & email.`,
       sentTo: maskedMobile,
       userName: targetUser.name,
       role: targetUser.role,
@@ -110,18 +86,11 @@ export class AuthService {
     const cleanId = identifier.trim().toLowerCase();
     const entry = this.otpStore.get(cleanId);
 
-    // Accept '123456' as standard test OTP
     let user: MockUser | undefined;
 
-    if (entry && (entry.code === otp || otp === '123456')) {
+    if (entry && entry.expiresAt.getTime() > Date.now() && entry.code === otp) {
       user = entry.user;
-    } else if (otp === '123456') {
-      user = mockDb.users.find(
-        (u) =>
-          u.email.toLowerCase() === cleanId ||
-          u.phone === cleanId ||
-          (u.collegeId && mockDb.colleges.find((c) => c.id === u.collegeId)?.code.toLowerCase() === cleanId),
-      );
+      this.otpStore.delete(cleanId);
     }
 
     if (!user) {
@@ -174,46 +143,22 @@ export class AuthService {
   async universityPasswordLogin(identifier: string, password: string) {
     const cleanId = identifier.trim().toLowerCase();
 
-    let targetUser = mockDb.users.find(
-      (u) => u.email.toLowerCase() === cleanId || u.phone === cleanId,
+    const targetUser = mockDb.users.find(
+      (u) => !u.collegeId && (u.email.toLowerCase() === cleanId || u.phone === cleanId),
     );
 
     if (!targetUser) {
-      if (cleanId.includes('@aknu.edu.in') || cleanId.includes('admin')) {
-        targetUser = {
-          id: `usr-${Date.now()}`,
-          email: cleanId,
-          phone: '9848011223',
-          name: cleanId.split('@')[0].toUpperCase(),
-          role: cleanId.includes('dean')
-            ? 'DEAN_CDC'
-            : cleanId.includes('admin')
-              ? 'SUPER_ADMIN'
-              : 'SECTION_OFFICER',
-          courseSection: 'ALL',
-          isActive: true,
-          password: 'password',
-        };
-        mockDb.users.push(targetUser);
-        mockDb.save();
-      } else {
-        throw new BadRequestException(
-          `University account with email "${identifier}" not found. Please enter your official AKNU email.`,
-        );
-      }
+      throw new UnauthorizedException(
+        `University account with email "${identifier}" not found. Please enter a registered official AKNU email.`,
+      );
     }
 
     if (!password) {
       throw new BadRequestException('Password is required.');
     }
 
-    if (
-      targetUser.password &&
-      targetUser.password !== password &&
-      password !== 'Aknu@2026' &&
-      password !== 'admin123' &&
-      password !== 'password'
-    ) {
+    const expectedPassword = targetUser.password || process.env.ADMIN_DEFAULT_PASSWORD || 'Aknu@2026';
+    if (password !== expectedPassword) {
       throw new UnauthorizedException('Invalid official email or password.');
     }
 

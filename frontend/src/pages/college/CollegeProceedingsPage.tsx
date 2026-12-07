@@ -83,9 +83,15 @@ export const CollegeProceedingsPage: React.FC = () => {
     }
   };
 
-  const handleDownloadPdf = (proceedingId: string) => {
-    const downloadUrl = api.proceedings.getDownloadUrl(proceedingId);
-    window.open(downloadUrl, '_blank');
+  const handleDownloadPdf = async (proceedingId: string, customFileName?: string) => {
+    message.loading({ content: 'Downloading Official Proceeding PDF...', key: 'dl-proc' });
+    try {
+      await api.proceedings.downloadPdf(proceedingId, customFileName);
+      message.success({ content: 'Official Proceeding PDF downloaded successfully!', key: 'dl-proc' });
+    } catch (err) {
+      console.error(err);
+      message.error({ content: 'Failed to download proceeding PDF', key: 'dl-proc' });
+    }
   };
 
   const handleIntakeChangeRequest = async (values: any) => {
@@ -214,7 +220,7 @@ export const CollegeProceedingsPage: React.FC = () => {
                     type="primary"
                     ghost
                     icon={<DownloadOutlined />}
-                    onClick={() => handleDownloadPdf(r.id)}
+                    onClick={() => handleDownloadPdf(r.id, r.originalFileName)}
                     style={{ borderColor: '#1890ff', color: '#1890ff' }}
                   >
                     Download PDF
@@ -255,7 +261,7 @@ export const CollegeProceedingsPage: React.FC = () => {
               <Button
                 type="primary"
                 icon={<DownloadOutlined />}
-                onClick={() => handleDownloadPdf(selectedProc.id)}
+                onClick={() => handleDownloadPdf(selectedProc.id, selectedProc.originalFileName)}
                 style={{ background: '#002147' }}
               >
                 Download PDF
@@ -452,7 +458,7 @@ export const CollegeProceedingsPage: React.FC = () => {
               <Button
                 type="primary"
                 icon={<DownloadOutlined />}
-                onClick={() => handleDownloadPdf(selectedProc.id)}
+                onClick={() => handleDownloadPdf(selectedProc.id, selectedProc.originalFileName)}
                 style={{ background: '#002147' }}
               >
                 Download Official Proceeding (PDF)

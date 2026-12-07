@@ -9,7 +9,7 @@ const { Title, Text, Paragraph } = Typography;
 export const QrVerificationPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialQr = searchParams.get('code') || 'AKNU-PROC-2026-001-GDC';
+  const initialQr = searchParams.get('code') || '';
 
   const [qrInput, setQrInput] = useState(initialQr);
   const [loading, setLoading] = useState(false);
@@ -102,7 +102,7 @@ export const QrVerificationPage: React.FC = () => {
               <Text strong>Scan or Enter QR Verification Code:</Text>
               <Input.Search
                 prefix={<QrcodeOutlined style={{ color: '#002b5c' }} />}
-                placeholder="e.g. AKNU-PROC-2026-001-GDC or AKNU-PAY-2026-001-00001"
+                placeholder="Enter proceeding or payment receipt QR code"
                 enterButton="Verify Authenticity"
                 size="large"
                 value={qrInput}
@@ -110,29 +110,6 @@ export const QrVerificationPage: React.FC = () => {
                 onSearch={() => handleVerify()}
                 loading={loading}
               />
-              <Space size="small">
-                <Text type="secondary" style={{ fontSize: '12px' }}>Try Sample Codes:</Text>
-                <Tag
-                  color="blue"
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => {
-                    setQrInput('AKNU-PROC-2026-001-GDC');
-                    handleVerify('AKNU-PROC-2026-001-GDC');
-                  }}
-                >
-                  Proceeding #001
-                </Tag>
-                <Tag
-                  color="green"
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => {
-                    setQrInput('AKNU-PAY-2026-001-00001');
-                    handleVerify('AKNU-PAY-2026-001-00001');
-                  }}
-                >
-                  Receipt #00001
-                </Tag>
-              </Space>
             </Space>
           </div>
 

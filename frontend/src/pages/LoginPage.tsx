@@ -22,11 +22,11 @@ export const LoginPage: React.FC = () => {
   const { t } = useTranslation();
 
   const [activeTab, setActiveTab] = useState<'UNIVERSITY' | 'COLLEGE'>('UNIVERSITY');
-  const [universityEmail, setUniversityEmail] = useState('admin@aknu.edu.in');
-  const [universityPassword, setUniversityPassword] = useState('Aknu@2026');
+  const [universityEmail, setUniversityEmail] = useState('');
+  const [universityPassword, setUniversityPassword] = useState('');
 
-  const [collegeId, setCollegeId] = useState('001');
-  const [collegePassword, setCollegePassword] = useState('Aknu@001');
+  const [collegeId, setCollegeId] = useState('');
+  const [collegePassword, setCollegePassword] = useState('');
   const [isPasswordUpdateMode, setIsPasswordUpdateMode] = useState(false);
   const [pendingCollegeName, setPendingCollegeName] = useState('');
   const [pendingIdentifier, setPendingIdentifier] = useState('');

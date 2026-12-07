@@ -157,7 +157,7 @@ export class ReportsService {
         totalST,
         totalBC,
         totalOC,
-        genderParityRatio: totalMale > 0 ? (totalFemale / totalMale).toFixed(2) : '1.00',
+        genderParityRatio: totalMale > 0 ? (totalFemale / totalMale).toFixed(2) : '0.00',
       },
       courses: courseBreakup,
     };

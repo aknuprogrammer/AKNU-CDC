@@ -9,9 +9,12 @@ export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List all approved university courses or filter by course group' })
-  findAll(@Query('courseGroup') courseGroup?: string) {
-    return this.coursesService.findAll(courseGroup);
+  @ApiOperation({ summary: 'List approved university courses, or filter by course group or college' })
+  findAll(
+    @Query('courseGroup') courseGroup?: string,
+    @Query('collegeId') collegeId?: string,
+  ) {
+    return this.coursesService.findAll(courseGroup, collegeId);
   }
 
   @Post('bulk-upload')

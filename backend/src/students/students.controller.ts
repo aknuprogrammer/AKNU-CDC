@@ -38,7 +38,10 @@ export class StudentsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Enroll a single student with APAAR ID and intake limits check' })
   createSingle(@Body() dto: any, @CurrentUser() user: any) {
-    const collegeId = dto.collegeId || user?.collegeId;
+    let collegeId = dto.collegeId || user?.collegeId;
+    if (user?.role === 'COLLEGE_PRINCIPAL' || user?.role === 'COLLEGE_STAFF') {
+      collegeId = user.collegeId;
+    }
     return this.studentsService.createSingle(collegeId, dto);
   }
 
@@ -47,7 +50,10 @@ export class StudentsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Bulk upload students from Excel data with row-wise validation report' })
   bulkUpload(@Body() body: { collegeId?: string; rows: any[]; academicYear?: string }, @CurrentUser() user: any) {
-    const collegeId = body.collegeId || user?.collegeId;
+    let collegeId = body.collegeId || user?.collegeId;
+    if (user?.role === 'COLLEGE_PRINCIPAL' || user?.role === 'COLLEGE_STAFF') {
+      collegeId = user.collegeId;
+    }
     return this.studentsService.bulkUpload(collegeId, body.rows, body.academicYear);
   }
 

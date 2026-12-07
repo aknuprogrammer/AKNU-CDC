@@ -71,7 +71,7 @@ export const CollegeStudentsPage: React.FC = () => {
     try {
       const [sRes, cRes] = await Promise.all([
         api.students.list({ collegeId: college.id }),
-        api.courses.list(),
+        api.courses.list(undefined, college.id),
       ]);
       setStudents(sRes.data);
       setCourses(cRes.data);
@@ -148,20 +148,24 @@ export const CollegeStudentsPage: React.FC = () => {
       const rawCat = getVal('category', 'caste', 'socialcategory', 'community').toUpperCase();
       const category = rawCat.startsWith('SC') ? 'SC' : rawCat.startsWith('ST') ? 'ST' : rawCat.includes('BC') ? 'BC' : 'OC';
 
-      // Course code matching
+      // Course code matching - strictly check against college's sanctioned courses only
       const rawCourse = getVal('coursecode', 'course', 'program', 'branch', 'stream');
-      let matchedCourseCode = rawCourse;
+      let matchedCourseCode = '';
+      let isSanctionedCourse = false;
+
+      const cleanStr = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
       const matchedCourse = courses.find(
         (c) =>
           c.code.toLowerCase() === rawCourse.toLowerCase() ||
           c.name.toLowerCase() === rawCourse.toLowerCase() ||
-          c.code.replace(/[^a-z0-9]/gi, '').toLowerCase() === rawCourse.replace(/[^a-z0-9]/gi, '').toLowerCase() ||
-          c.name.replace(/[^a-z0-9]/gi, '').toLowerCase().includes(rawCourse.replace(/[^a-z0-9]/gi, '').toLowerCase())
+          cleanStr(c.code) === cleanStr(rawCourse) ||
+          cleanStr(c.name) === cleanStr(rawCourse) ||
+          cleanStr(c.name).includes(cleanStr(rawCourse)) ||
+          cleanStr(rawCourse).includes(cleanStr(c.code))
       );
       if (matchedCourse) {
         matchedCourseCode = matchedCourse.code;
-      } else if (!matchedCourseCode && courses.length > 0) {
-        matchedCourseCode = courses[0].code;
+        isSanctionedCourse = true;
       }
 
       // Quota normalization
@@ -201,19 +205,24 @@ export const CollegeStudentsPage: React.FC = () => {
       if (!admissionNo) missing.push('Admission No');
       if (!name) missing.push('Student Name');
       if (!apaarId) missing.push('APAAR ID');
-      if (!matchedCourseCode) missing.push('Course Code');
+      if (!rawCourse) {
+        missing.push('Course Code');
+      } else if (!isSanctionedCourse) {
+        missing.push(`Non-sanctioned course ("${rawCourse}" is not approved for this college)`);
+      }
 
       return {
         _rowIndex: idx + 1,
         _isValid: missing.length === 0,
         _missing: missing,
+        _sanctioned: isSanctionedCourse,
         admissionNo,
         name,
         fatherName: fatherName || 'Father/Guardian',
         gender,
         dob,
         category,
-        courseCode: matchedCourseCode,
+        courseCode: matchedCourseCode || rawCourse,
         quota,
         yearOfStudy,
         admissionDate,
@@ -276,11 +285,13 @@ export const CollegeStudentsPage: React.FC = () => {
   };
 
   /**
-   * Download pre-formatted sample Excel or CSV template
+   * Download pre-formatted Excel or CSV column template
    */
   const downloadSampleTemplate = (format: 'xlsx' | 'csv') => {
-    const defaultCourse = courses[0]?.code || 'B.Sc-DS';
-    const secondCourse = courses[1]?.code || 'B.Com-CA';
+    if (courses.length === 0) {
+      message.error('No sanctioned courses found for this college. Please contact CDC to issue your Affiliation Proceeding Order first.');
+      return;
+    }
     const code = college?.code || 'COLLEGE';
 
     const sampleHeaders = [
@@ -299,71 +310,7 @@ export const CollegeStudentsPage: React.FC = () => {
       'Minority',
     ];
 
-    const sampleData = [
-      sampleHeaders,
-      [
-        `${code}-26-101`,
-        'K. Sai Krishna',
-        'K. Venkanna',
-        'MALE',
-        '2005-03-15',
-        'BC',
-        defaultCourse,
-        'CONVENOR',
-        1,
-        '2026-08-01',
-        `APAAR-533-${code}-9001`,
-        'NO',
-        'NO',
-      ],
-      [
-        `${code}-26-102`,
-        'S. Divya Sri',
-        'S. Satyanarayana',
-        'FEMALE',
-        '2005-09-12',
-        'OC',
-        secondCourse,
-        'CONVENOR',
-        1,
-        '2026-08-02',
-        `APAAR-533-${code}-9002`,
-        'NO',
-        'NO',
-      ],
-      [
-        `${code}-26-103`,
-        'M. Ramesh',
-        'M. Apparao',
-        'MALE',
-        '2005-06-20',
-        'SC',
-        defaultCourse,
-        'SPOT',
-        1,
-        '2026-08-05',
-        `APAAR-533-${code}-9003`,
-        'NO',
-        'NO',
-      ],
-      [
-        `${code}-26-104`,
-        'V. Ananya',
-        'V. Murali',
-        'FEMALE',
-        '2005-11-28',
-        'BC',
-        secondCourse,
-        'MANAGEMENT',
-        1,
-        '2026-08-06',
-        `APAAR-533-${code}-9004`,
-        'NO',
-        'NO',
-      ],
-    ];
-
-    const ws = XLSX.utils.aoa_to_sheet(sampleData);
+    const ws = XLSX.utils.aoa_to_sheet([sampleHeaders]);
     ws['!cols'] = [
       { wch: 18 },
       { wch: 22 },
@@ -389,91 +336,6 @@ export const CollegeStudentsPage: React.FC = () => {
   };
 
   /**
-   * Load demo students data
-   */
-  const loadDemoBatch = () => {
-    const code = college?.code || 'COLLEGE';
-    const c1 = courses[0]?.code || 'B.Sc-DS';
-    const c2 = courses[1]?.code || courses[0]?.code || 'B.Com-CA';
-
-    const demoRows = [
-      {
-        admissionNo: `${code}-26-101`,
-        name: 'K. Sai Krishna',
-        fatherName: 'K. Venkanna',
-        gender: 'MALE',
-        dob: '2005-03-15',
-        category: 'BC',
-        courseCode: c1,
-        yearOfStudy: 1,
-        quota: 'CONVENOR',
-        admissionDate: '2026-08-01',
-        apaarId: `APAAR-533-${code}-9001`,
-        isPh: false,
-        isMinority: false,
-      },
-      {
-        admissionNo: `${code}-26-102`,
-        name: 'S. Divya Sri',
-        fatherName: 'S. Satyanarayana',
-        gender: 'FEMALE',
-        dob: '2005-09-12',
-        category: 'OC',
-        courseCode: c2,
-        yearOfStudy: 1,
-        quota: 'CONVENOR',
-        admissionDate: '2026-08-02',
-        apaarId: `APAAR-533-${code}-9002`,
-        isPh: false,
-        isMinority: false,
-      },
-      {
-        admissionNo: `${code}-26-103`,
-        name: 'M. Ramesh',
-        fatherName: 'M. Apparao',
-        gender: 'MALE',
-        dob: '2005-06-20',
-        category: 'SC',
-        courseCode: c1,
-        yearOfStudy: 1,
-        quota: 'SPOT',
-        admissionDate: '2026-08-05',
-        apaarId: `APAAR-533-${code}-9003`,
-        isPh: false,
-        isMinority: false,
-      },
-      {
-        admissionNo: `${code}-26-104`,
-        name: 'P. Bhavani',
-        fatherName: 'P. Subba Rao',
-        gender: 'FEMALE',
-        dob: '2005-12-04',
-        category: 'ST',
-        courseCode: c2,
-        yearOfStudy: 1,
-        quota: 'MANAGEMENT',
-        admissionDate: '2026-08-08',
-        apaarId: `APAAR-533-${code}-9004`,
-        isPh: false,
-        isMinority: false,
-      },
-    ];
-
-    setAttachedFileName('AKNU_Demo_Student_Batch.xlsx');
-    setAttachedFileSize(1024 * 6);
-    setParsedRows(
-      demoRows.map((r, i) => ({
-        ...r,
-        _rowIndex: i + 1,
-        _isValid: true,
-        _missing: [],
-      }))
-    );
-    setBulkReport(null);
-    message.info('Loaded sample student batch with all options mapped.');
-  };
-
-  /**
    * Process and execute bulk upload
    */
   const handleExecuteBulkUpload = async () => {
@@ -494,7 +356,7 @@ export const CollegeStudentsPage: React.FC = () => {
         return;
       }
     } else {
-      message.warning('Please attach an Excel or CSV file first, or click "Load Sample Demo Data".');
+      message.warning('Please attach an Excel or CSV file first, or paste JSON student records.');
       return;
     }
 
@@ -564,24 +426,63 @@ export const CollegeStudentsPage: React.FC = () => {
           <Button
             type="primary"
             icon={<FileExcelOutlined />}
+            disabled={courses.length === 0}
             onClick={() => {
               setBulkReport(null);
               setBulkModal(true);
             }}
-            style={{ background: '#217346', borderColor: '#217346' }}
+            style={{ background: courses.length === 0 ? undefined : '#217346', borderColor: courses.length === 0 ? undefined : '#217346' }}
           >
             Excel Bulk Upload
           </Button>
           <Button
             type="primary"
             icon={<PlusOutlined />}
-            onClick={() => setSingleModal(true)}
-            style={{ background: '#1e3c72' }}
+            disabled={courses.length === 0}
+            onClick={() => {
+              form.setFieldsValue({
+                courseCode: courses[0]?.code,
+                quota: 'CONVENOR',
+                yearOfStudy: 1,
+                gender: 'MALE',
+                category: 'BC',
+                dob: '2005-05-15',
+                admissionDate: '2026-08-01',
+              });
+              setSingleModal(true);
+            }}
+            style={{ background: courses.length === 0 ? undefined : '#1e3c72' }}
           >
             New Admission
           </Button>
         </Space>
       </div>
+
+      {courses.length === 0 && !loading && (
+        <Alert
+          type="warning"
+          showIcon
+          message="No Sanctioned Courses Available for Admission"
+          description="Affiliation proceedings have not been issued or approved for this college yet. Students can ONLY be admitted for sanctioned courses once proceeding orders are issued by the University CDC."
+          style={{ marginBottom: 16 }}
+        />
+      )}
+
+      {courses.length > 0 && !loading && (
+        <Alert
+          type="success"
+          showIcon
+          message={
+            <Space>
+              <CheckCircleOutlined style={{ color: '#52c41a' }} />
+              <span style={{ fontWeight: 700 }}>Sanctioned Courses Active:</span>
+              <span>{courses.length} Approved Single-Major Programmes (Total Sanctioned Intake: {courses.reduce((sum, c) => sum + (c.sanctionedIntake || c.defaultIntake || 0), 0)} Seats)</span>
+            </Space>
+          }
+          description="In compliance with University Affiliation Orders, student admissions are strictly locked to your college's approved single-major programmes and sanctioned seat caps."
+          style={{ marginBottom: 16 }}
+        />
+      )}
 
       <Card style={{ borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
         <Table
@@ -665,6 +566,10 @@ export const CollegeStudentsPage: React.FC = () => {
         onCancel={() => setSingleModal(false)}
         onOk={() => form.submit()}
       >
+        <div style={{ marginBottom: 14, background: '#f6ffed', border: '1px solid #b7eb8f', padding: '6px 12px', borderRadius: '4px', fontSize: '12px' }}>
+          <CheckCircleOutlined style={{ color: '#52c41a', marginRight: 6 }} />
+          <strong>Sanctioned Programmes Only:</strong> Displays only the {courses.length} single-major courses approved by University Affiliation Order for your college.
+        </div>
         <Form layout="vertical" form={form} onFinish={handleSingleSubmit}>
           <Row gutter={12}>
             <Col span={12}>
@@ -729,10 +634,15 @@ export const CollegeStudentsPage: React.FC = () => {
 
           <Row gutter={12}>
             <Col span={12}>
-              <Form.Item name="courseCode" label="Admitted Course" rules={[{ required: true }]} initialValue="BSC-MPCS">
+              <Form.Item
+                name="courseCode"
+                label="Sanctioned Course"
+                rules={[{ required: true, message: 'Please select an approved sanctioned course' }]}
+              >
                 <Select
+                  placeholder="Select an approved sanctioned course"
                   options={courses.map((c) => ({
-                    label: `${c.code} - ${c.name}`,
+                    label: `${c.code} - ${c.name} (${c.sanctionedIntake || c.defaultIntake || 60} Seats)`,
                     value: c.code,
                   }))}
                 />
@@ -809,8 +719,12 @@ export const CollegeStudentsPage: React.FC = () => {
         ]}
       >
         <Alert
-          message="University Affiliation Intake & APAAR Verification Engine"
-          description="Upload student admissions via Excel (.xlsx, .xls) or CSV (.csv). The system automatically maps all columns (Admission No, Name, Father Name, Gender, DOB, Category, Course Code, Quota, Year, Admission Date & APAAR ID) and validates sanctioned seat intake proceedings."
+          message="University Affiliation Sanctioned Courses & Intake Verification Engine"
+          description={
+            <span>
+              Upload student admissions via Excel (.xlsx, .xls) or CSV (.csv). Students can <strong>ONLY</strong> be enrolled for your college's approved single-major programmes ({courses.length} sanctioned courses). Unapproved courses are automatically flagged as invalid and blocked.
+            </span>
+          }
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
@@ -870,22 +784,14 @@ export const CollegeStudentsPage: React.FC = () => {
                             onClick={() => downloadSampleTemplate('xlsx')}
                             style={{ color: '#217346', borderColor: '#217346' }}
                           >
-                            Download Sample Excel (.xlsx) Template
+                            Download Excel (.xlsx) Template
                           </Button>
                           <Button
                             block
                             icon={<DownloadOutlined />}
                             onClick={() => downloadSampleTemplate('csv')}
                           >
-                            Download Sample CSV (.csv) Template
-                          </Button>
-                          <Button
-                            block
-                            icon={<ThunderboltOutlined />}
-                            onClick={loadDemoBatch}
-                            style={{ color: '#1e3c72', borderColor: '#1e3c72' }}
-                          >
-                            Load Sample Demo Records
+                            Download CSV (.csv) Template
                           </Button>
                         </Space>
                       </Card>
@@ -967,9 +873,9 @@ export const CollegeStudentsPage: React.FC = () => {
                                   Ready
                                 </Tag>
                               ) : (
-                                <Tooltip title={`Missing: ${r._missing.join(', ')}`}>
+                                <Tooltip title={`Validation issues: ${r._missing.join(', ')}`}>
                                   <Tag color="red" icon={<CloseCircleOutlined />}>
-                                    Incomplete
+                                    Invalid
                                   </Tag>
                                 </Tooltip>
                               ),
@@ -1010,8 +916,15 @@ export const CollegeStudentsPage: React.FC = () => {
                             title: 'Course',
                             dataIndex: 'courseCode',
                             key: 'courseCode',
-                            width: 110,
-                            render: (c) => <Tag color="blue">{c || 'N/A'}</Tag>,
+                            width: 140,
+                            render: (c, r) =>
+                              r._sanctioned ? (
+                                <Tag color="blue">{c || 'N/A'}</Tag>
+                              ) : (
+                                <Tooltip title="Course is not sanctioned for this college">
+                                  <Tag color="red">{c || 'Unapproved Course'}</Tag>
+                                </Tooltip>
+                              ),
                           },
                           {
                             title: 'Quota',
@@ -1064,7 +977,7 @@ export const CollegeStudentsPage: React.FC = () => {
                   </Paragraph>
                   <TextArea
                     rows={6}
-                    placeholder="[ { &quot;admissionNo&quot;: &quot;001-26-101&quot;, &quot;name&quot;: &quot;K. Sai Krishna&quot;, &quot;fatherName&quot;: &quot;K. Venkanna&quot;, &quot;gender&quot;: &quot;MALE&quot;, &quot;dob&quot;: &quot;2005-03-15&quot;, &quot;category&quot;: &quot;BC&quot;, &quot;courseCode&quot;: &quot;B.Sc-DS&quot;, &quot;quota&quot;: &quot;CONVENOR&quot;, &quot;yearOfStudy&quot;: 1, &quot;apaarId&quot;: &quot;APAAR-533-001-9001&quot; } ]"
+                    placeholder='[{"admissionNo": "", "name": "", "fatherName": "", "gender": "MALE", "dob": "2005-01-01", "category": "OC", "courseCode": "", "quota": "CONVENOR", "yearOfStudy": 1, "apaarId": ""}]'
                     value={bulkDataText}
                     onChange={(e) => setBulkDataText(e.target.value)}
                   />

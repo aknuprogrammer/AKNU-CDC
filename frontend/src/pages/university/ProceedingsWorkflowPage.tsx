@@ -6,8 +6,6 @@ import {
   Space,
   Tag,
   Modal,
-  Form,
-  Input,
   Select,
   Row,
   Col,
@@ -18,28 +16,30 @@ import {
   message,
   Upload,
   Tooltip,
+  Popconfirm,
 } from 'antd';
 import {
-  FileDoneOutlined,
-  PlusOutlined,
   CheckCircleOutlined,
   SafetyCertificateOutlined,
   EyeOutlined,
   QrcodeOutlined,
   UploadOutlined,
   DownloadOutlined,
-  ThunderboltOutlined,
-  FileExcelOutlined,
   DeleteOutlined,
   FilePdfOutlined,
 } from '@ant-design/icons';
 import { api } from '../../api/client';
 import { Proceeding, College } from '../../api/types';
 import { useAuth } from '../../context/AuthContext';
-import * as XLSX from 'xlsx';
 
 const { Title, Text, Paragraph } = Typography;
-const { TextArea } = Input;
+
+const ACADEMIC_YEAR_OPTIONS = Array.from({ length: 20 }, (_, i) => {
+  const startYear = 2015 + i;
+  const endYearShort = String((startYear + 1) % 100).padStart(2, '0');
+  const label = `${startYear}-${endYearShort}`;
+  return { label, value: label };
+}).reverse();
 
 export const ProceedingsWorkflowPage: React.FC = () => {
   const { user } = useAuth();
@@ -48,20 +48,20 @@ export const ProceedingsWorkflowPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
-  const [draftModal, setDraftModal] = useState(false);
   const [viewDrawer, setViewDrawer] = useState(false);
   const [selectedProc, setSelectedProc] = useState<any | null>(null);
-  const [form] = Form.useForm();
 
-  // Option 2: Bulk Upload Affiliation Proceedings & Intakes (.xlsx) State
-  const [bulkProcModalOpen, setBulkProcModalOpen] = useState(false);
-  const [procPastedData, setProcPastedData] = useState<string>('');
-  const [procParsedRows, setProcParsedRows] = useState<any[]>([]);
-  const [procUploading, setProcUploading] = useState(false);
+  // Bulk Upload Proceeding PDFs State
+  const [bulkPdfModalOpen, setBulkPdfModalOpen] = useState(false);
+  const [bulkPdfItems, setBulkPdfItems] = useState<any[]>([]);
+  const [bulkPdfParsing, setBulkPdfParsing] = useState(false);
+  const [bulkPdfConfirming, setBulkPdfConfirming] = useState(false);
+  const [bulkAcademicYear, setBulkAcademicYear] = useState<string>('2026-27');
 
   // Option 3: Upload Official Proceeding PDF (Auto-fetch courses, streams & intakes)
   const [pdfUploadModalOpen, setPdfUploadModalOpen] = useState(false);
   const [pdfTargetCollegeId, setPdfTargetCollegeId] = useState<string>('');
+  const [pdfAcademicYear, setPdfAcademicYear] = useState<string>('2026-27');
   const [pdfSelectedFile, setPdfSelectedFile] = useState<File | null>(null);
   const [pdfParsedResult, setPdfParsedResult] = useState<any | null>(null);
   const [pdfParsing, setPdfParsing] = useState(false);
@@ -86,38 +86,6 @@ export const ProceedingsWorkflowPage: React.FC = () => {
   useEffect(() => {
     loadData();
   }, []);
-
-  const handleCreateDraft = async (values: any) => {
-    try {
-      const college = colleges.find((c) => c.id === values.collegeId);
-      const items = [
-        {
-          courseName: values.courseName || 'B.Sc (Mathematics, Physics, Computer Science)',
-          sanctionedIntake: Number(values.sanctionedIntake) || 60,
-          convenorQuota: Math.round((Number(values.sanctionedIntake) || 60) * 0.7),
-          spotAdmission: Math.round((Number(values.sanctionedIntake) || 60) * 0.1),
-          managementQuota: Math.round((Number(values.sanctionedIntake) || 60) * 0.2),
-        },
-      ];
-
-      await api.proceedings.createDraft({
-        collegeId: values.collegeId,
-        courseGroupId: values.courseGroupId,
-        templateType: values.templateType,
-        subject: values.subject,
-        bodyTemplate: values.bodyTemplate,
-        conditions: values.conditions,
-        items,
-      });
-
-      message.success('Proceeding drafted successfully!');
-      setDraftModal(false);
-      form.resetFields();
-      loadData();
-    } catch (err) {
-      message.error('Failed to create draft proceeding');
-    }
-  };
 
   const handleSuperintendentCheck = async (id: string) => {
     try {
@@ -154,219 +122,119 @@ export const ProceedingsWorkflowPage: React.FC = () => {
     }
   };
 
-  const handleTemplateChange = (val: string) => {
-    if (val === 'AFFILIATION') {
-      form.setFieldsValue({
-        subject: 'Grant of Affiliation & Sanction of Course Intake Caps for Academic Year 2026-27',
-        bodyTemplate:
-          'Sub: AKNU - CDC - Grant of Affiliation for Approved Courses - Orders - Issued.\nRef: 1. Application from College Principal.\n2. Inspection Commission Report dated 12-06-2026.\n3. Orders of the Hon’ble Vice-Chancellor.',
-        conditions:
-          '1. Adhere strictly to sanctioned intake limit; no excess admissions entertained.\n2. Remit all prescribed affiliation fees before cut-off date.\n3. Maintain qualified faculty with university ratification.',
-      });
-    } else if (val === 'CORRIGENDUM') {
-      form.setFieldsValue({
-        subject: 'Corrigendum - Amendment to Course Intake Sanction Order 2026-27',
-        bodyTemplate:
-          'In partial modification to the earlier Affiliation Proceedings, the following revised seat intake matrix is hereby approved.',
-        conditions: 'All other terms and conditions remain unaltered.',
-      });
-    } else if (val === 'FEE_NOTICE') {
-      form.setFieldsValue({
-        subject: 'Demand Notice - Affiliation & Inspection Fee Collection for 2026-27',
-        bodyTemplate:
-          'Notice is hereby given to the Management/Principal to remit the outstanding affiliation fees on CDC portal.',
-        conditions: 'Late fees will apply after expiry of 15 grace days.',
-      });
-    }
-  };
-
-  // Option 2: Excel Bulk Upload Affiliation Proceedings & Sanctioned Intakes
-  const parseProceedingsText = (rawText: string) => {
-    if (!rawText.trim()) {
-      setProcParsedRows([]);
-      return;
-    }
-
-    const lines = rawText.trim().split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (lines.length === 0) return;
-
-    let delimiter = ',';
-    if (lines[0].includes('\t')) delimiter = '\t';
-    else if (lines[0].includes(';') && !lines[0].includes(',')) delimiter = ';';
-
-    const headerParts = lines[0].split(delimiter).map((h) => h.trim().toLowerCase().replace(/[\s_-]+/g, ''));
-    const isHeader = headerParts.some((h) => h.includes('college') || h.includes('course') || h.includes('intake') || h.includes('year'));
-    const dataLines = isHeader ? lines.slice(1) : lines;
-
-    const rows: any[] = [];
-    for (let i = 0; i < dataLines.length; i++) {
-      const line = dataLines[i].trim();
-      if (!line) continue;
-      const parts = line.split(delimiter).map((p) => p.trim());
-      const rowObj: any = { _rowNum: i + 1 };
-
-      if (isHeader) {
-        headerParts.forEach((h, idx) => {
-          const val = parts[idx] !== undefined ? parts[idx] : '';
-          if (h.includes('collegecode') || h === 'code') rowObj.collegeCode = val;
-          else if (h.includes('collegename') || h.includes('college')) rowObj.collegeName = val;
-          else if (h.includes('year') || h.includes('ay')) rowObj.academicYear = val;
-          else if (h.includes('group')) rowObj.courseGroup = val.toUpperCase();
-          else if (h.includes('coursename') || h.includes('course') || h.includes('program')) rowObj.courseName = val;
-          else if (h.includes('intake') || h.includes('sanctioned') || h.includes('capacity')) rowObj.sanctionedIntake = parseInt(val, 10) || 60;
-          else if (h.includes('convenor') || h.includes('cq')) rowObj.convenorQuota = parseInt(val, 10);
-          else if (h.includes('management') || h.includes('mq')) rowObj.managementQuota = parseInt(val, 10);
-        });
-      } else {
-        rowObj.collegeCode = parts[0] || '';
-        rowObj.collegeName = parts[1] || '';
-        rowObj.academicYear = parts[2] || '2026-27';
-        rowObj.courseGroup = (parts[3] || 'UG').toUpperCase();
-        rowObj.courseName = parts[4] || '';
-        rowObj.sanctionedIntake = parseInt(parts[5], 10) || 60;
-        rowObj.convenorQuota = parts[6] ? parseInt(parts[6], 10) : undefined;
-        rowObj.managementQuota = parts[7] ? parseInt(parts[7], 10) : undefined;
-      }
-
-      if (!rowObj.academicYear) rowObj.academicYear = '2026-27';
-      if (!rowObj.courseGroup) rowObj.courseGroup = 'UG';
-      if (!rowObj.convenorQuota && rowObj.sanctionedIntake) {
-        rowObj.convenorQuota = Math.round(rowObj.sanctionedIntake * 0.7);
-      }
-      if (!rowObj.managementQuota && rowObj.sanctionedIntake) {
-        rowObj.managementQuota = Math.round(rowObj.sanctionedIntake * 0.3);
-      }
-
-      rowObj._isValid = !!(rowObj.collegeCode && rowObj.courseName && rowObj.sanctionedIntake > 0);
-      rowObj._error = !rowObj.collegeCode
-        ? 'Missing College Code'
-        : !rowObj.courseName
-        ? 'Missing Course Name'
-        : !rowObj.sanctionedIntake
-        ? 'Invalid Intake'
-        : null;
-
-      rows.push(rowObj);
-    }
-
-    setProcParsedRows(rows);
-  };
-
-  const handleProcFileUpload = (file: File) => {
-    const isExcel =
-      file.name.endsWith('.xlsx') ||
-      file.name.endsWith('.xls') ||
-      file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
-      file.type === 'application/vnd.ms-excel';
-
-    const reader = new FileReader();
-    if (isExcel) {
-      reader.onload = (e) => {
-        try {
-          const buffer = e.target?.result as ArrayBuffer;
-          const workbook = XLSX.read(buffer, { type: 'array' });
-          const firstSheetName = workbook.SheetNames[0];
-          const worksheet = workbook.Sheets[firstSheetName];
-          const csvText = XLSX.utils.sheet_to_csv(worksheet);
-          setProcPastedData(csvText);
-          parseProceedingsText(csvText);
-          message.success(`Parsed Affiliation Proceedings Excel (.xlsx): ${file.name}`);
-        } catch (err) {
-          message.error('Failed to parse Excel file. Please ensure it is a valid .xlsx file.');
-        }
-      };
-      reader.readAsArrayBuffer(file);
-    } else {
-      reader.onload = (e) => {
-        const text = e.target?.result as string;
-        setProcPastedData(text);
-        parseProceedingsText(text);
-        message.success(`Parsed file: ${file.name}`);
-      };
-      reader.readAsText(file);
-    }
-    return false;
-  };
-
-  const downloadProceedingsTemplate = () => {
-    const headers = [
-      'College_Code',
-      'College_Name',
-      'Academic_Year',
-      'Course_Group',
-      'Course_Name',
-      'Sanctioned_Intake',
-      'Convenor_Quota',
-      'Management_Quota',
-    ];
-    const rows = [
-      headers,
-      ['001', 'Government Degree College (Autonomous)', '2026-27', 'UG', 'B.Sc Data Science & AI', 60, 42, 18],
-      ['001', 'Government Degree College (Autonomous)', '2026-27', 'UG', 'B.Com Computer Applications', 120, 84, 36],
-      ['001', 'Government Degree College (Autonomous)', '2026-27', 'MBA_MCA', 'Master of Business Administration', 60, 42, 18],
-      ['002', 'Aditya Degree College for Women', '2026-27', 'UG', 'B.Sc Data Science & AI', 120, 84, 36],
-      ['002', 'Aditya Degree College for Women', '2026-27', 'MBA_MCA', 'Master of Business Administration', 60, 42, 18],
-      ['003', 'SKBR College', '2026-27', 'UG', 'B.Com Computer Applications', 60, 42, 18],
-      ['003', 'SKBR College', '2026-27', 'MBA_MCA', 'Master of Computer Applications', 60, 42, 18],
-      ['004', 'P.R. Government Degree College', '2026-27', 'UG', 'B.Sc Data Science & AI', 120, 84, 36],
-      ['004', 'P.R. Government Degree College', '2026-27', 'UG', 'B.Com Computer Applications', 120, 84, 36],
-      ['004', 'P.R. Government Degree College', '2026-27', 'MBA_MCA', 'Master of Business Administration', 60, 42, 18],
-    ];
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [
-      { wch: 14 },
-      { wch: 42 },
-      { wch: 16 },
-      { wch: 16 },
-      { wch: 36 },
-      { wch: 18 },
-      { wch: 16 },
-      { wch: 18 },
-    ];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'AffiliationProceedings');
-    XLSX.writeFile(wb, 'AKNU_Affiliation_Proceedings_Template.xlsx');
-    message.success('Downloaded AKNU_Affiliation_Proceedings_Template.xlsx successfully!');
-  };
-
-  const loadDemoProceedingsData = () => {
-    const demo =
-      'College_Code,College_Name,Academic_Year,Course_Group,Course_Name,Sanctioned_Intake,Convenor_Quota,Management_Quota\n' +
-      '004,P.R. Government Degree College,2026-27,UG,B.Sc Data Science & AI,120,84,36\n' +
-      '004,P.R. Government Degree College,2026-27,UG,B.Com Computer Applications,120,84,36\n' +
-      '004,P.R. Government Degree College,2026-27,MBA_MCA,Master of Business Administration,60,42,18\n' +
-      '005,VSM College of Arts & Science,2026-27,UG,B.Sc Data Science & AI,60,42,18\n' +
-      '005,VSM College of Arts & Science,2026-27,MBA_MCA,Master of Business Administration,60,42,18\n' +
-      '006,Sri YN College,2026-27,UG,B.Sc Data Science & AI,60,42,18\n' +
-      '006,Sri YN College,2026-27,MBA_MCA,Master of Computer Applications,60,42,18\n' +
-      '007,DNR College,2026-27,UG,B.Com Computer Applications,120,84,36\n' +
-      '007,DNR College,2026-27,MBA_MCA,Master of Business Administration,120,84,36\n' +
-      '008,Ideal Institute of Degree Studies,2026-27,UG,B.Sc Data Science & AI,60,42,18\n';
-    setProcPastedData(demo);
-    parseProceedingsText(demo);
-  };
-
-  const handleExecuteBulkProceedingsUpload = async () => {
-    const validRows = procParsedRows.filter((r) => r._isValid);
-    if (!validRows.length) {
-      message.error('No valid proceeding rows found to import.');
-      return;
-    }
-
-    setProcUploading(true);
+  const handleDeleteProceeding = async (id: string) => {
     try {
-      const res = await api.proceedings.bulkUpload(validRows);
-      message.success(
-        `Issued ${res.data.proceedingsCreated} Affiliation Proceedings with DSC Digital Signature & Synced Course Intakes!`,
-      );
-      setBulkProcModalOpen(false);
-      setProcPastedData('');
-      setProcParsedRows([]);
+      await api.proceedings.delete(id);
+      message.success('Proceeding order deleted successfully!');
       loadData();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Bulk proceedings upload failed');
+      message.error(err.response?.data?.message || 'Failed to delete proceeding order');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedRowKeys.length === 0) {
+      message.warning('Please select at least one proceeding to delete.');
+      return;
+    }
+    try {
+      await api.proceedings.bulkDelete(selectedRowKeys as string[]);
+      message.success(`Successfully deleted ${selectedRowKeys.length} proceedings!`);
+      setSelectedRowKeys([]);
+      loadData();
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Failed to delete proceedings');
+    }
+  };
+
+  // Bulk PDF Upload & Auto-Parse Handler
+  const handleBulkPdfBatchUpload = async (files: File[]) => {
+    const pdfFiles = files.filter(
+      (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf',
+    );
+    if (pdfFiles.length === 0) {
+      message.error('Please select valid PDF (.pdf) proceeding files.');
+      return;
+    }
+
+    setBulkPdfParsing(true);
+    try {
+      const formData = new FormData();
+      pdfFiles.forEach((f) => formData.append('files', f));
+      formData.append('academicYear', bulkAcademicYear);
+
+      const res = await api.proceedings.bulkUploadPdfs(formData);
+      const newItems = (res.data.items || []).map((item: any) => ({
+        ...item,
+        selectedCollegeId: item.college?.id || undefined,
+      }));
+      setBulkPdfItems((prev) => [...prev, ...newItems]);
+      message.success(
+        `Parsed ${res.data.totalUploaded} Proceeding PDF(s): ${res.data.matchedCount} auto-matched to colleges.`,
+      );
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Failed to parse bulk proceeding PDFs');
     } finally {
-      setProcUploading(false);
+      setBulkPdfParsing(false);
+    }
+  };
+
+  const handleUpdateBulkItemCollege = (tempKey: string, collegeId: string) => {
+    const matchedCol = colleges.find((c) => c.id === collegeId);
+    setBulkPdfItems((prev) =>
+      prev.map((item) =>
+        item.tempKey === tempKey
+          ? {
+              ...item,
+              selectedCollegeId: collegeId,
+              matched: !!matchedCol,
+              college: matchedCol
+                ? { id: matchedCol.id, code: matchedCol.code, name: matchedCol.name, district: matchedCol.district }
+                : null,
+            }
+          : item,
+      ),
+    );
+  };
+
+  const handleConfirmBulkPdfProceedings = async () => {
+    const readyItems = bulkPdfItems.filter((item) => item.selectedCollegeId);
+    if (readyItems.length === 0) {
+      message.error('Please ensure at least one PDF is matched to a target college.');
+      return;
+    }
+
+    setBulkPdfConfirming(true);
+    try {
+      const payloadItems = readyItems.map((item) => {
+        const extractedItems = item.parsedData?.items || item.parsedData?.courses || [];
+        return {
+          collegeId: item.selectedCollegeId,
+          proceedingNumber: item.parsedData?.proceedingNumber,
+          academicYear: item.parsedData?.academicYear || bulkAcademicYear,
+          stream: item.parsedData?.stream || 'UG',
+          conditions: item.parsedData?.conditions,
+          items: extractedItems,
+          pdfUrl: item.fileMeta?.relativeUrl,
+          originalFileName: item.fileMeta?.originalFileName,
+          fileSizeBytes: item.fileMeta?.fileSizeBytes,
+        };
+      });
+
+      const res = await api.proceedings.bulkConfirmUpload(payloadItems);
+      message.success(
+        `Successfully issued ${res.data.proceedingsCreated} Proceeding PDF(s) to College Principal portals & synced sanctioned courses!`,
+      );
+      if (res.data.errorsCount > 0) {
+        message.warning(`${res.data.errorsCount} proceeding(s) had errors.`);
+      }
+      setBulkPdfModalOpen(false);
+      setBulkPdfItems([]);
+      loadData();
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Bulk PDF confirmation failed');
+    } finally {
+      setBulkPdfConfirming(false);
     }
   };
 
@@ -381,7 +249,7 @@ export const ProceedingsWorkflowPage: React.FC = () => {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('collegeId', pdfTargetCollegeId);
-      formData.append('academicYear', '2026-27');
+      formData.append('academicYear', pdfAcademicYear);
 
       const res = await api.proceedings.uploadPdf(formData);
       setPdfParsedResult(res.data);
@@ -403,7 +271,7 @@ export const ProceedingsWorkflowPage: React.FC = () => {
       const payload = {
         collegeId: pdfTargetCollegeId,
         proceedingNumber: pdfParsedResult.parsedData.proceedingNumber,
-        academicYear: pdfParsedResult.parsedData.academicYear || '2026-27',
+        academicYear: pdfParsedResult.parsedData.academicYear || pdfAcademicYear,
         courseGroupId: 'UG',
         subject: pdfParsedResult.parsedData.subject || `Provisional Affiliation accorded for academic year ${pdfParsedResult.parsedData.academicYear || '2026-27'} to ${pdfParsedResult.college?.name}`,
         bodyTemplate: pdfParsedResult.parsedData.orderBody || `In exercise of the powers conferred under the Act of this University, conditional affiliation is hereby granted for academic year ${pdfParsedResult.parsedData.academicYear || '2026-27'}.`,
@@ -430,6 +298,17 @@ export const ProceedingsWorkflowPage: React.FC = () => {
     }
   };
 
+  const handleDownloadPdf = async (proceedingId: string, customFileName?: string) => {
+    message.loading({ content: 'Downloading Official Proceeding PDF...', key: 'dl-proc' });
+    try {
+      await api.proceedings.downloadPdf(proceedingId, customFileName);
+      message.success({ content: 'Official Proceeding PDF downloaded successfully!', key: 'dl-proc' });
+    } catch (err) {
+      console.error(err);
+      message.error({ content: 'Failed to download proceeding PDF', key: 'dl-proc' });
+    }
+  };
+
   return (
     <div>
       <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
@@ -442,12 +321,6 @@ export const ProceedingsWorkflowPage: React.FC = () => {
           </Text>
         </div>
         <Space wrap size="small">
-          <Button
-            icon={<DownloadOutlined />}
-            onClick={downloadProceedingsTemplate}
-          >
-            Affiliation Template (.xlsx)
-          </Button>
           <Button
             icon={<FilePdfOutlined style={{ color: '#cf1322' }} />}
             onClick={() => {
@@ -463,13 +336,12 @@ export const ProceedingsWorkflowPage: React.FC = () => {
           <Button
             icon={<UploadOutlined style={{ color: '#096dd9' }} />}
             onClick={() => {
-              setProcPastedData('');
-              setProcParsedRows([]);
-              setBulkProcModalOpen(true);
+              setBulkPdfItems([]);
+              setBulkPdfModalOpen(true);
             }}
             style={{ borderColor: '#91d5ff', color: '#096dd9' }}
           >
-            Bulk Issue Proceedings (.xlsx)
+            Bulk Upload Proceeding PDFs
           </Button>
           <Button
             type="primary"
@@ -480,17 +352,23 @@ export const ProceedingsWorkflowPage: React.FC = () => {
           >
             Bulk DSC Sign & Issue ({selectedRowKeys.length})
           </Button>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => {
-              handleTemplateChange('AFFILIATION');
-              setDraftModal(true);
-            }}
-            style={{ background: '#002147' }}
-          >
-            Draft New Proceeding
-          </Button>
+          {selectedRowKeys.length > 0 && (
+            <Popconfirm
+              title="Bulk Delete Proceedings"
+              description={`Are you sure you want to delete ${selectedRowKeys.length} selected proceeding orders?`}
+              onConfirm={handleBulkDelete}
+              okText="Yes, Delete All"
+              cancelText="Cancel"
+              okButtonProps={{ danger: true }}
+            >
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+              >
+                Delete Selected ({selectedRowKeys.length})
+              </Button>
+            </Popconfirm>
+          )}
         </Space>
       </div>
 
@@ -588,7 +466,7 @@ export const ProceedingsWorkflowPage: React.FC = () => {
                     <Button
                       size="small"
                       icon={<DownloadOutlined />}
-                      onClick={() => window.open(api.proceedings.getDownloadUrl(r.id), '_blank')}
+                      onClick={() => handleDownloadPdf(r.id, r.originalFileName)}
                       style={{ borderColor: '#ff4d4f', color: '#cf1322' }}
                     >
                       PDF
@@ -617,6 +495,23 @@ export const ProceedingsWorkflowPage: React.FC = () => {
                       Sign & Issue
                     </Button>
                   )}
+
+                  <Popconfirm
+                    title="Delete Proceeding Order"
+                    description={`Delete proceeding ${r.proceedingNumber}? This action cannot be undone.`}
+                    onConfirm={() => handleDeleteProceeding(r.id)}
+                    okText="Yes, Delete"
+                    cancelText="Cancel"
+                    okButtonProps={{ danger: true }}
+                  >
+                    <Button
+                      size="small"
+                      danger
+                      icon={<DeleteOutlined />}
+                    >
+                      Delete
+                    </Button>
+                  </Popconfirm>
                 </Space>
               ),
             },
@@ -656,7 +551,7 @@ export const ProceedingsWorkflowPage: React.FC = () => {
                     type="primary"
                     danger
                     icon={<DownloadOutlined />}
-                    onClick={() => window.open(api.proceedings.getDownloadUrl(selectedProc.id), '_blank')}
+                    onClick={() => handleDownloadPdf(selectedProc.id, selectedProc.originalFileName)}
                   >
                     Download PDF
                   </Button>
@@ -719,284 +614,235 @@ export const ProceedingsWorkflowPage: React.FC = () => {
         )}
       </Drawer>
 
-      {/* Draft New Proceeding Modal */}
-      <Modal
-        title="Draft Affiliation Proceeding from Template"
-        open={draftModal}
-        width={680}
-        onCancel={() => setDraftModal(false)}
-        onOk={() => form.submit()}
-      >
-        <Form layout="vertical" form={form} onFinish={handleCreateDraft}>
-          <Row gutter={12}>
-            <Col span={12}>
-              <Form.Item name="templateType" label="Template Type" initialValue="AFFILIATION">
-                <Select
-                  onChange={handleTemplateChange}
-                  options={[
-                    { label: 'Affiliation Order', value: 'AFFILIATION' },
-                    { label: 'Intake Sanction', value: 'INTAKE_SANCTION' },
-                    { label: 'Corrigendum Order', value: 'CORRIGENDUM' },
-                    { label: 'Supplementary Intake', value: 'SUPPLEMENTARY' },
-                    { label: 'Fee Demand Notice', value: 'FEE_NOTICE' },
-                    { label: 'General Circular', value: 'CIRCULAR' },
-                  ]}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="courseGroupId" label="Course Group" initialValue="UG">
-                <Select
-                  options={[
-                    { label: 'Undergraduate (UG)', value: 'UG' },
-                    { label: 'Postgraduate (PG)', value: 'PG' },
-                    { label: 'MBA & MCA', value: 'MBA_MCA' },
-                    { label: 'LAW', value: 'LAW' },
-                    { label: 'Education (B.Ed)', value: 'EDUCATION' },
-                    { label: 'Physical Education', value: 'PHYSICAL_EDUCATION' },
-                  ]}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item name="collegeId" label="Affiliated College" rules={[{ required: true }]}>
-            <Select
-              showSearch
-              placeholder="Select College"
-              options={colleges.map((c) => ({
-                label: `[${c.code}] ${c.name} (${c.district})`,
-                value: c.id,
-              }))}
-            />
-          </Form.Item>
-
-          <Row gutter={12}>
-            <Col span={16}>
-              <Form.Item name="courseName" label="Course Name" initialValue="B.Sc (Mathematics, Physics, Computer Science)">
-                <Input />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="sanctionedIntake" label="Sanctioned Intake" initialValue={60}>
-                <Input type="number" />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item name="subject" label="Proceeding Subject" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-
-          <Form.Item name="bodyTemplate" label="Order Content Body">
-            <TextArea rows={4} />
-          </Form.Item>
-
-          <Form.Item name="conditions" label="Conditions">
-            <TextArea rows={3} />
-          </Form.Item>
-
-          <Form.Item name="attachedPdf" label="Add / Upload PDF">
-            <Upload
-              accept=".pdf"
-              maxCount={1}
-              beforeUpload={() => false}
-              listType="text"
-            >
-              <Button icon={<UploadOutlined />}>Select PDF File</Button>
-            </Upload>
-          </Form.Item>
-        </Form>
-      </Modal>
-
       {/* ==========================================
-          MODAL: BULK UPLOAD AFFILIATION PROCEEDINGS (OPTION 2)
+          MODAL: BULK UPLOAD PROCEEDING PDFs
           ========================================== */}
       <Modal
         title={
           <Space>
-            <UploadOutlined style={{ color: '#096dd9' }} />
+            <FilePdfOutlined style={{ color: '#cf1322', fontSize: '20px' }} />
             <span style={{ fontWeight: 700, color: '#002147' }}>
-              Bulk Issue Affiliation Proceedings & Sanctioned Intakes (.xlsx)
+              Bulk Upload Official Proceeding PDFs
             </span>
           </Space>
         }
-        open={bulkProcModalOpen}
+        open={bulkPdfModalOpen}
         onCancel={() => {
-          setBulkProcModalOpen(false);
-          setProcPastedData('');
-          setProcParsedRows([]);
+          setBulkPdfModalOpen(false);
+          setBulkPdfItems([]);
         }}
         footer={null}
-        width={800}
+        width="95%"
+        style={{ maxWidth: 1160 }}
       >
         <div style={{ marginBottom: 16 }}>
           <Alert
             type="info"
             showIcon
-            message="Affiliation Proceedings & Intake Cap Enforcement (Option 2)"
-            description="Upload official university affiliation orders with course intakes (.xlsx). The system automatically drafts, digitally signs (DSC), publishes official proceedings with QR codes, and syncs sanctioned intakes into college seat matrices."
+            message="Batch Proceeding PDF Upload, Auto-College Matching & Course Intake Sync"
+            description="Select or drag multiple Vice-Chancellor Proceeding Order PDF files at once. The system parses single-major programmes and intakes from each PDF, auto-matches each PDF to its college (using college code/name in the filename or PDF text), and delivers the exact uploaded PDF to each College Principal portal."
             style={{ marginBottom: 14 }}
           />
 
-          <Row gutter={[12, 12]}>
-            <Col xs={24} md={12}>
-              <Upload.Dragger
-                name="file"
-                multiple={false}
-                accept=".xlsx,.xls,.csv,.txt,.tsv"
-                beforeUpload={handleProcFileUpload}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-end', marginBottom: 12 }}>
+            <div>
+              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: '12px' }}>Academic Year:</div>
+              <Select
+                showSearch
+                style={{ width: 150 }}
+                value={bulkAcademicYear}
+                onChange={setBulkAcademicYear}
+                options={ACADEMIC_YEAR_OPTIONS}
+                placeholder="Academic Year"
+              />
+            </div>
+            <div style={{ maxWidth: '100%' }}>
+              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: '12px' }}>Select Proceeding PDFs (.pdf):</div>
+              <Upload
+                name="files"
+                multiple={true}
+                accept=".pdf,application/pdf"
+                disabled={bulkPdfParsing}
+                beforeUpload={(file, fileList) => {
+                  if (file.uid === fileList[fileList.length - 1].uid) {
+                    handleBulkPdfBatchUpload(fileList as unknown as File[]);
+                  }
+                  return false;
+                }}
                 showUploadList={false}
-                style={{ padding: '16px 0', background: '#fafafa', borderRadius: '6px' }}
               >
-                <p className="ant-upload-drag-icon" style={{ margin: 0 }}>
-                  <FileExcelOutlined style={{ fontSize: 28, color: '#52c41a' }} />
-                </p>
-                <p className="ant-upload-text" style={{ fontSize: '13px', margin: '4px 0 0', fontWeight: 600 }}>
-                  Click or drag Affiliation Orders Excel (.xlsx)
-                </p>
-                <p style={{ fontSize: '11px', color: '#888', margin: 0 }}>Supports .xlsx, .xls, .csv</p>
-              </Upload.Dragger>
-            </Col>
-
-            <Col xs={24} md={12}>
-              <Space direction="vertical" style={{ width: '100%' }}>
-                <Button
-                  block
-                  icon={<DownloadOutlined />}
-                  onClick={downloadProceedingsTemplate}
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    width: 'fit-content',
+                    maxWidth: '100%',
+                    height: 32,
+                    padding: '0 8px 0 10px',
+                    border: '1px solid #d9d9d9',
+                    borderRadius: '6px',
+                    background: '#fff',
+                    cursor: bulkPdfParsing ? 'not-allowed' : 'pointer',
+                  }}
                 >
-                  Download Affiliation Template (.xlsx)
-                </Button>
-                <Button
-                  block
-                  icon={<ThunderboltOutlined />}
-                  onClick={loadDemoProceedingsData}
-                >
-                  Load Demo Affiliation Orders
-                </Button>
-              </Space>
-            </Col>
-          </Row>
-
-          <div style={{ marginTop: 12 }}>
-            <Text strong style={{ fontSize: '12px' }}>Or Paste Tabular Data from Excel / CSV:</Text>
-            <TextArea
-              rows={4}
-              placeholder="College_Code,College_Name,Academic_Year,Course_Group,Course_Name,Sanctioned_Intake,Convenor_Quota,Management_Quota..."
-              value={procPastedData}
-              onChange={(e) => {
-                setProcPastedData(e.target.value);
-                parseProceedingsText(e.target.value);
-              }}
-              style={{ fontFamily: 'monospace', fontSize: '12px', marginTop: 4 }}
-            />
+                  <FilePdfOutlined style={{ fontSize: 15, color: '#cf1322', flexShrink: 0 }} />
+                  <Text style={{ fontSize: '12px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 260 }}>
+                    {bulkPdfParsing
+                      ? 'Parsing PDFs...'
+                      : bulkPdfItems.length > 0
+                        ? `${bulkPdfItems.length} PDF(s) loaded`
+                        : 'No files chosen'}
+                  </Text>
+                  <Button
+                    size="small"
+                    type="primary"
+                    ghost
+                    icon={<UploadOutlined />}
+                    loading={bulkPdfParsing}
+                    style={{ borderColor: '#cf1322', color: '#cf1322', flexShrink: 0, height: 24, fontSize: '12px' }}
+                  >
+                    {bulkPdfItems.length > 0 ? 'Add PDFs' : 'Browse PDFs'}
+                  </Button>
+                </div>
+              </Upload>
+            </div>
           </div>
         </div>
 
-        {/* Preview parsed proceedings rows */}
-        {procParsedRows.length > 0 && (
+        {/* Preview parsed bulk PDFs */}
+        {bulkPdfItems.length > 0 && (
           <div style={{ marginBottom: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <Text strong>
-                Parsed Affiliation Orders ({procParsedRows.length} entries,{' '}
-                <Text type="success">{procParsedRows.filter((r) => r._isValid).length} ready</Text>)
+                Uploaded PDFs ({bulkPdfItems.length} files,{' '}
+                <Text type="success">
+                  {bulkPdfItems.filter((r) => !!r.selectedCollegeId).length} matched & ready
+                </Text>
+                )
               </Text>
               <Tag color="green">
                 Total Sanctioned Seats:{' '}
-                {procParsedRows
-                  .filter((r) => r._isValid)
-                  .reduce((sum, r) => sum + (r.sanctionedIntake || 0), 0)}
+                {bulkPdfItems.reduce(
+                  (sum, r) => sum + (r.parsedData?.totalSanctionedIntake || 0),
+                  0,
+                )}
               </Tag>
             </div>
             <Table
-              dataSource={procParsedRows}
-              rowKey="_rowNum"
-              pagination={{ pageSize: 5, size: 'small' }}
-              scroll={{ x: 800 }}
+              dataSource={bulkPdfItems}
+              rowKey="tempKey"
+              tableLayout="fixed"
+              pagination={{ pageSize: 6, size: 'small' }}
+              scroll={{ x: 1020 }}
               size="small"
               columns={[
                 {
-                  title: 'Row',
-                  dataIndex: '_rowNum',
-                  key: '_rowNum',
-                  width: 50,
-                  fixed: 'left',
-                },
-                {
                   title: 'Status',
-                  key: '_isValid',
-                  width: 85,
-                  fixed: 'left',
+                  key: 'status',
+                  width: 95,
                   render: (_, r) =>
-                    r._isValid ? <Tag color="success">READY</Tag> : <Tag color="error">INVALID</Tag>,
+                    r.selectedCollegeId ? (
+                      <Tag color="success">READY</Tag>
+                    ) : (
+                      <Tag color="warning">SELECT</Tag>
+                    ),
                 },
                 {
-                  title: 'College Code',
-                  dataIndex: 'collegeCode',
-                  key: 'collegeCode',
-                  width: 100,
-                  render: (c) => <Tag color="blue">{c}</Tag>,
-                },
-                {
-                  title: 'Academic Year',
-                  dataIndex: 'academicYear',
-                  key: 'academicYear',
-                  width: 100,
-                  render: (y) => <Tag>{y || '2026-27'}</Tag>,
-                },
-                {
-                  title: 'Group',
-                  dataIndex: 'courseGroup',
-                  key: 'courseGroup',
-                  width: 90,
-                  render: (g) => <Tag color="geekblue">{g || 'UG'}</Tag>,
-                },
-                {
-                  title: 'Course / Branch Name',
-                  dataIndex: 'courseName',
-                  key: 'courseName',
-                  width: 200,
-                  ellipsis: true,
-                  render: (n) => <span style={{ fontWeight: 600 }}>{n}</span>,
-                },
-                {
-                  title: 'Sanctioned Intake',
-                  dataIndex: 'sanctionedIntake',
-                  key: 'sanctionedIntake',
-                  width: 120,
-                  render: (i) => (
-                    <Tag color="green" style={{ fontWeight: 800 }}>
-                      {i || 60} Seats
-                    </Tag>
-                  ),
-                },
-                {
-                  title: 'Quotas (CQ / MQ)',
-                  key: 'quotas',
-                  width: 120,
+                  title: 'PDF File',
+                  key: 'file',
+                  width: 250,
                   render: (_, r) => (
-                    <span style={{ fontSize: '11px' }}>
-                      CQ: {r.convenorQuota ?? Math.round((r.sanctionedIntake || 60) * 0.7)} | MQ:{' '}
-                      {r.managementQuota ?? Math.round((r.sanctionedIntake || 60) * 0.3)}
-                    </span>
+                    <div style={{ wordBreak: 'break-word', whiteSpace: 'normal' }}>
+                      <Text strong style={{ fontSize: '12px', display: 'inline-flex', alignItems: 'flex-start', gap: 5 }}>
+                        <FilePdfOutlined style={{ color: '#cf1322', marginTop: 3, flexShrink: 0 }} />
+                        <span>{r.fileMeta?.originalFileName}</span>
+                      </Text>
+                      <div style={{ fontSize: '11px', color: '#888', marginTop: 2 }}>
+                        {((r.fileMeta?.fileSizeBytes || 0) / 1024).toFixed(1)} KB
+                      </div>
+                    </div>
                   ),
                 },
                 {
-                  title: 'Actions',
+                  title: 'Target College',
+                  key: 'college',
+                  width: 290,
+                  render: (_, r) => (
+                    <Select
+                      showSearch
+                      size="small"
+                      style={{ width: '100%' }}
+                      popupMatchSelectWidth={false}
+                      placeholder="Select target college..."
+                      optionFilterProp="label"
+                      value={r.selectedCollegeId}
+                      onChange={(val) => handleUpdateBulkItemCollege(r.tempKey, val)}
+                      options={colleges.map((c) => ({
+                        value: c.id,
+                        label: `[${c.code}] ${c.name}`,
+                      }))}
+                    />
+                  ),
+                },
+                {
+                  title: 'Proceeding No.',
+                  key: 'procNo',
+                  width: 195,
+                  render: (_, r) => (
+                    <div style={{ wordBreak: 'break-word', whiteSpace: 'normal' }}>
+                      <code style={{ fontSize: '11px' }}>{r.parsedData?.proceedingNumber}</code>
+                      <div>
+                        <Tag color="blue" style={{ fontSize: '10px', marginTop: 2 }}>
+                          {r.parsedData?.stream || 'UG'}
+                        </Tag>
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  title: 'Programmes & Intake',
+                  key: 'courses',
+                  width: 165,
+                  render: (_, r) => {
+                    const count = r.parsedData?.items?.length || 0;
+                    const seats = r.parsedData?.totalSanctionedIntake || 0;
+                    return (
+                      <Tooltip
+                        title={
+                          count > 0
+                            ? r.parsedData.items
+                                .map((it: any) => `${it.courseName} (${it.sanctionedIntake})`)
+                                .join(', ')
+                            : 'No courses extracted'
+                        }
+                      >
+                        <Space direction="vertical" size={2}>
+                          <Tag color="geekblue" style={{ margin: 0 }}>{count} Programmes</Tag>
+                          <Tag color="green" style={{ fontWeight: 700, margin: 0 }}>
+                            {seats} Seats
+                          </Tag>
+                        </Space>
+                      </Tooltip>
+                    );
+                  },
+                },
+                {
+                  title: 'Action',
                   key: 'actions',
-                  width: 70,
+                  width: 65,
                   fixed: 'right',
+                  align: 'center',
                   render: (_, record) => (
-                    <Tooltip title="Delete Row">
+                    <Tooltip title="Remove PDF">
                       <Button
                         type="text"
                         danger
                         size="small"
                         icon={<DeleteOutlined />}
                         onClick={() => {
-                          setProcParsedRows((prev) =>
-                            prev.filter((item) => item._rowNum !== record._rowNum),
+                          setBulkPdfItems((prev) =>
+                            prev.filter((item) => item.tempKey !== record.tempKey),
                           );
                         }}
                       />
@@ -1012,22 +858,25 @@ export const ProceedingsWorkflowPage: React.FC = () => {
           <Space>
             <Button
               onClick={() => {
-                setBulkProcModalOpen(false);
-                setProcPastedData('');
-                setProcParsedRows([]);
+                setBulkPdfModalOpen(false);
+                setBulkPdfItems([]);
               }}
             >
               Cancel
             </Button>
+            {bulkPdfItems.length > 0 && (
+              <Button onClick={() => setBulkPdfItems([])}>Clear All</Button>
+            )}
             <Button
               type="primary"
               icon={<SafetyCertificateOutlined />}
-              loading={procUploading}
-              disabled={!procParsedRows.some((r) => r._isValid)}
-              onClick={handleExecuteBulkProceedingsUpload}
+              loading={bulkPdfConfirming}
+              disabled={!bulkPdfItems.some((r) => !!r.selectedCollegeId)}
+              onClick={handleConfirmBulkPdfProceedings}
               style={{ background: '#52c41a', borderColor: '#52c41a', fontWeight: 700 }}
             >
-              Issue & Digitally Sign Orders (Sync Intakes)
+              Confirm & Issue All Matched Proceedings (
+              {bulkPdfItems.filter((r) => !!r.selectedCollegeId).length})
             </Button>
           </Space>
         </div>
@@ -1059,14 +908,14 @@ export const ProceedingsWorkflowPage: React.FC = () => {
             showIcon
           />
 
-          <Row gutter={16}>
-            <Col span={14}>
-              <div style={{ marginBottom: 6, fontWeight: 600 }}>1. Select Target Affiliated College:</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
+            <div style={{ flex: '1 1 280px', minWidth: 220 }}>
+              <div style={{ marginBottom: 4, fontWeight: 600, fontSize: '12px' }}>1. Target Affiliated College:</div>
               <Select
                 showSearch
                 style={{ width: '100%' }}
                 placeholder="Search and select college by code or name..."
-                optionFilterProp="children"
+                optionFilterProp="label"
                 value={pdfTargetCollegeId || undefined}
                 onChange={(val) => setPdfTargetCollegeId(val)}
                 options={colleges.map((c) => ({
@@ -1074,26 +923,57 @@ export const ProceedingsWorkflowPage: React.FC = () => {
                   label: `[Code: ${c.code}] ${c.name} (${c.district})`,
                 }))}
               />
-            </Col>
-            <Col span={10}>
-              <div style={{ marginBottom: 6, fontWeight: 600 }}>2. Select Proceeding PDF:</div>
-              <Upload.Dragger
+            </div>
+            <div>
+              <div style={{ marginBottom: 4, fontWeight: 600, fontSize: '12px' }}>2. Academic Year:</div>
+              <Select
+                showSearch
+                style={{ width: 140 }}
+                value={pdfAcademicYear}
+                onChange={setPdfAcademicYear}
+                options={ACADEMIC_YEAR_OPTIONS}
+              />
+            </div>
+            <div style={{ maxWidth: '100%' }}>
+              <div style={{ marginBottom: 4, fontWeight: 600, fontSize: '12px' }}>3. Proceeding PDF (.pdf):</div>
+              <Upload
                 accept=".pdf,application/pdf"
                 multiple={false}
                 showUploadList={false}
                 beforeUpload={handlePdfFileSelect}
                 disabled={!pdfTargetCollegeId || pdfParsing}
-                style={{ padding: '8px 0' }}
               >
-                <p className="ant-upload-drag-icon" style={{ margin: '4px 0' }}>
-                  <FilePdfOutlined style={{ color: pdfTargetCollegeId ? '#cf1322' : '#bfbfbf', fontSize: '28px' }} />
-                </p>
-                <p style={{ margin: 0, fontSize: '13px', fontWeight: 600 }}>
-                  {pdfParsing ? 'Parsing Document...' : pdfSelectedFile ? pdfSelectedFile.name : 'Click / Drag Proceeding PDF'}
-                </p>
-              </Upload.Dragger>
-            </Col>
-          </Row>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    width: 'fit-content',
+                    maxWidth: '100%',
+                    height: 32,
+                    padding: '0 8px 0 10px',
+                    border: '1px solid #d9d9d9',
+                    borderRadius: '6px',
+                    background: pdfTargetCollegeId ? '#fff' : '#f5f5f5',
+                    cursor: !pdfTargetCollegeId || pdfParsing ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <FilePdfOutlined style={{ color: pdfTargetCollegeId ? '#cf1322' : '#bfbfbf', fontSize: 15, flexShrink: 0 }} />
+                  <Text style={{ fontSize: '12px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 200 }}>
+                    {pdfParsing ? 'Parsing...' : pdfSelectedFile ? pdfSelectedFile.name : 'No file chosen'}
+                  </Text>
+                  <Button
+                    size="small"
+                    disabled={!pdfTargetCollegeId}
+                    loading={pdfParsing}
+                    style={{ fontSize: '12px', flexShrink: 0, height: 24 }}
+                  >
+                    Browse
+                  </Button>
+                </div>
+              </Upload>
+            </div>
+          </div>
 
           {pdfParsedResult && (
             <Card
@@ -1116,13 +996,13 @@ export const ProceedingsWorkflowPage: React.FC = () => {
 
               <Table
                 size="small"
-                pagination={{ pageSize: 5 }}
+                pagination={{ pageSize: 10 }}
                 dataSource={pdfParsedResult.parsedData?.items || pdfParsedResult.parsedData?.courses || []}
                 rowKey={(r: any, idx) => `${r?.courseName || idx}`}
                 columns={[
                   { title: 'Single Major Programme', dataIndex: 'courseName', key: 'courseName', render: (t) => <Text strong>{t}</Text> },
                   { title: 'Medium', dataIndex: 'medium', key: 'medium', width: 90, render: (m) => <Tag>{m || 'English'}</Tag> },
-                  { title: 'Intake', dataIndex: 'sanctionedIntake', key: 'sanctionedIntake', width: 80, render: (v) => <Tag color="blue">{v}</Tag> },
+                  { title: 'Intake (Sanctioned)', dataIndex: 'sanctionedIntake', key: 'sanctionedIntake', width: 140, render: (v) => <Tag color="blue" style={{ fontWeight: 700 }}>{v} Seats</Tag> },
                   { title: 'CQ (70%)', dataIndex: 'convenorQuota', key: 'convenorQuota', width: 90 },
                   { title: 'MQ (30%)', dataIndex: 'managementQuota', key: 'managementQuota', width: 90 },
                 ]}

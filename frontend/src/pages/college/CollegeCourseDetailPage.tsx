@@ -39,6 +39,7 @@ export const CollegeCourseDetailPage: React.FC = () => {
   const [course, setCourse] = useState<Course | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
   const [faculty, setFaculty] = useState<Faculty[]>([]);
+  const [seatInfo, setSeatInfo] = useState<{ sanctionedIntake: number; convenorCap: number; managementCap: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [studentSearch, setStudentSearch] = useState('');
 
@@ -50,7 +51,7 @@ export const CollegeCourseDetailPage: React.FC = () => {
     setLoading(true);
     try {
       // 1. Fetch courses from API or college
-      const cRes = await api.courses.list();
+      const cRes = await api.courses.list(undefined, college?.id);
       const matched = cRes.data.find(
         (c) =>
           c.code.toLowerCase() === courseCode?.toLowerCase() ||
@@ -59,8 +60,12 @@ export const CollegeCourseDetailPage: React.FC = () => {
       setCourse(matched || null);
 
       if (college?.id) {
-        // 2. Fetch students for this college
-        const sRes = await api.students.list({ collegeId: college.id });
+        // 2. Fetch students, faculty & seat matrix for this college
+        const [sRes, fRes, smRes] = await Promise.all([
+          api.students.list({ collegeId: college.id }),
+          api.faculty.list(college.id),
+          api.students.getSeatMatrix(college.id),
+        ]);
         const courseStudents = sRes.data.filter(
           (s) =>
             s.courseId === matched?.id ||
@@ -69,12 +74,23 @@ export const CollegeCourseDetailPage: React.FC = () => {
         );
         setStudents(courseStudents);
 
-        // 3. Fetch faculty
-        const fRes = await api.faculty.list(college.id);
         const courseFaculty = fRes.data.filter(
           (f) => f.courseId === matched?.id || f.designation?.toLowerCase().includes(courseCode?.toLowerCase() || ''),
         );
         setFaculty(courseFaculty);
+
+        const matchedSeat = (smRes.data || []).find(
+          (sm) =>
+            sm.courseCode.toLowerCase() === (matched?.code || courseCode || '').toLowerCase() ||
+            sm.courseName.toLowerCase() === (matched?.name || '').toLowerCase(),
+        );
+        if (matchedSeat) {
+          setSeatInfo({
+            sanctionedIntake: matchedSeat.sanctionedIntake,
+            convenorCap: matchedSeat.convenorCap,
+            managementCap: matchedSeat.managementCap,
+          });
+        }
       }
     } catch (err) {
       console.error('Failed to load course details', err);
@@ -83,9 +99,9 @@ export const CollegeCourseDetailPage: React.FC = () => {
     }
   };
 
-  const sanctionedIntake = 60;
-  const convenorQuota = Math.round(sanctionedIntake * 0.8);
-  const managementQuota = sanctionedIntake - convenorQuota;
+  const sanctionedIntake = seatInfo?.sanctionedIntake ?? course?.sanctionedIntake ?? course?.defaultIntake ?? 0;
+  const convenorQuota = seatInfo?.convenorCap ?? Math.round(sanctionedIntake * 0.7);
+  const managementQuota = seatInfo?.managementCap ?? Math.max(0, sanctionedIntake - convenorQuota);
 
   const filteredStudents = students.filter(
     (s) =>

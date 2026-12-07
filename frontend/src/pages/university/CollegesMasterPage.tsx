@@ -57,18 +57,6 @@ import * as XLSX from 'xlsx';
 const { Title, Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
-// Reference mapping of known sample colleges to their original principal names and numbers
-const KNOWN_PRINCIPALS: Record<string, { name: string; mobile: string }> = {
-  '001': { name: 'Dr. K. Srinivas Rao', mobile: '9440123456' },
-  '002': { name: 'Dr. P. Lakshmi Devi', mobile: '9848123456' },
-  '003': { name: 'Dr. M. Satyanarayana', mobile: '9440987654' },
-  '004': { name: 'Dr. V. Prasad', mobile: '9440112233' },
-  '005': { name: 'Dr. K. Ranga Rao', mobile: '9848223344' },
-  '006': { name: 'Dr. G. Venkanna', mobile: '9440334455' },
-  '007': { name: 'Dr. Ch. Mohan', mobile: '9440445566' },
-  '008': { name: 'Dr. S. Rama Krishna', mobile: '9848556677' },
-};
-
 // ==========================================
 // SEARCHABLE & CREATABLE DYNAMIC DROPDOWN COMPONENT
 // ==========================================
@@ -638,19 +626,6 @@ export const CollegesMasterPage: React.FC = () => {
 
   const openEditCollegeModal = (record: College) => {
     setEditingCollege(record);
-    const isNamePhone = /^\+?\d[\d\s\-]{7,15}$/.test((record.principalName || '').trim());
-    const isPlaceholder = (record.principalName || '').startsWith('Principal (');
-    const known = KNOWN_PRINCIPALS[record.code];
-    let initialName = record.principalName;
-    let initialMobile = record.principalMobile;
-    if ((isNamePhone || isPlaceholder || !initialName) && known) {
-      initialName = known.name;
-      initialMobile = known.mobile || record.principalMobile;
-    } else if (isNamePhone) {
-      initialName = known?.name || '';
-      initialMobile = record.principalName;
-    }
-
     editCollegeForm.setFieldsValue({
       code: record.code,
       name: record.name,
@@ -659,8 +634,8 @@ export const CollegesMasterPage: React.FC = () => {
       location: record.location,
       address: record.address,
       pincode: record.pincode,
-      principalName: initialName,
-      principalMobile: initialMobile,
+      principalName: record.principalName,
+      principalMobile: record.principalMobile,
       principalEmail: record.principalEmail,
       isAutonomous: !!record.isAutonomous,
       hasHostel: !!record.hasHostel,
@@ -1491,51 +1466,9 @@ export const CollegesMasterPage: React.FC = () => {
         'Principal_Email',
         'Autonomous',
         'Hostel',
-        'Courses_Offered (e.g. B.Sc-DS:60; B.Com-CA:120; M.B.A:60)',
+        'Courses_Offered',
       ];
-      const rows = [
-        headers,
-        [
-          '001',
-          'Government Degree College (Autonomous)',
-          'GOVERNMENT',
-          'RURAL',
-          'East Godavari',
-          'Dr. K. Srinivas Rao',
-          '9440123456',
-          'principal.001@aknu.edu.in',
-          'YES',
-          'YES',
-          'B.Sc-DS:60; B.Com-CA:120; M.B.A:60',
-        ],
-        [
-          '002',
-          'Aditya Degree College for Women',
-          'UNAIDED',
-          'URBAN',
-          'Kakinada',
-          'Dr. P. Lakshmi Devi',
-          '9848123456',
-          'principal.002@aknu.edu.in',
-          'NO',
-          'YES',
-          'B.Sc-DS:120; M.B.A:60',
-        ],
-        [
-          '003',
-          'SKBR College',
-          'AIDED',
-          'RURAL',
-          'Dr. B.R. Ambedkar Konaseema',
-          'Dr. M. Satyanarayana',
-          '9440987654',
-          'principal.003@aknu.edu.in',
-          'NO',
-          'NO',
-          'B.Com-CA:60; M.C.A:60',
-        ],
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(rows);
+      const ws = XLSX.utils.aoa_to_sheet([headers]);
       ws['!cols'] = [
         { wch: 14 },
         { wch: 42 },
@@ -1547,12 +1480,12 @@ export const CollegesMasterPage: React.FC = () => {
         { wch: 28 },
         { wch: 14 },
         { wch: 12 },
-        { wch: 42 },
+        { wch: 30 },
       ];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Colleges');
       XLSX.writeFile(wb, 'AKNU_Colleges_Template.xlsx');
-      message.success('Downloaded AKNU_Colleges_Template.xlsx with course intake caps successfully!');
+      message.success('Downloaded AKNU_Colleges_Template.xlsx successfully!');
     } else {
       const headers = [
         'Course_Code',
@@ -1562,16 +1495,7 @@ export const CollegesMasterPage: React.FC = () => {
         'Duration_Years',
         'Computer_Fee',
       ];
-      const rows = [
-        headers,
-        ['B.Sc-DS', 'B.Sc Data Science & AI', 'UG', 'UG', 4, 'YES'],
-        ['B.Com-CA', 'B.Com Computer Applications', 'UG', 'UG', 4, 'YES'],
-        ['M.B.A', 'Master of Business Administration', 'MBA_MCA', 'PG', 2, 'YES'],
-        ['M.C.A', 'Master of Computer Applications', 'MBA_MCA', 'PG', 2, 'YES'],
-        ['L.L.B-3Y', 'Bachelor of Laws (3 Years)', 'LAW', 'UG', 3, 'NO'],
-        ['B.Ed', 'Bachelor of Education', 'EDUCATION', 'UG', 2, 'NO'],
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(rows);
+      const ws = XLSX.utils.aoa_to_sheet([headers]);
       ws['!cols'] = [
         { wch: 16 },
         { wch: 38 },
@@ -1701,20 +1625,7 @@ export const CollegesMasterPage: React.FC = () => {
       'Convenor_Quota',
       'Management_Quota',
     ];
-    const rows = [
-      headers,
-      ['001', 'Government Degree College (Autonomous)', 'B.Sc-DS', 'B.Sc Data Science & AI', 60, 42, 18],
-      ['001', 'Government Degree College (Autonomous)', 'B.Com-CA', 'B.Com Computer Applications', 120, 84, 36],
-      ['001', 'Government Degree College (Autonomous)', 'M.B.A', 'Master of Business Administration', 60, 42, 18],
-      ['002', 'Aditya Degree College for Women', 'B.Sc-DS', 'B.Sc Data Science & AI', 120, 84, 36],
-      ['002', 'Aditya Degree College for Women', 'M.B.A', 'Master of Business Administration', 60, 42, 18],
-      ['003', 'SKBR College', 'B.Com-CA', 'B.Com Computer Applications', 60, 42, 18],
-      ['003', 'SKBR College', 'M.C.A', 'Master of Computer Applications', 60, 42, 18],
-      ['004', 'P.R. Government Degree College', 'B.Sc-DS', 'B.Sc Data Science & AI', 120, 84, 36],
-      ['004', 'P.R. Government Degree College', 'B.Com-CA', 'B.Com Computer Applications', 120, 84, 36],
-      ['004', 'P.R. Government Degree College', 'M.B.A', 'Master of Business Administration', 60, 42, 18],
-    ];
-    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const ws = XLSX.utils.aoa_to_sheet([headers]);
     ws['!cols'] = [
       { wch: 14 },
       { wch: 42 },
@@ -1728,23 +1639,6 @@ export const CollegesMasterPage: React.FC = () => {
     XLSX.utils.book_append_sheet(wb, ws, 'SeatMatrix');
     XLSX.writeFile(wb, 'AKNU_College_Seat_Matrix_Template.xlsx');
     message.success('Downloaded AKNU_College_Seat_Matrix_Template.xlsx successfully!');
-  };
-
-  const loadDemoSeatMatrixData = () => {
-    const demo =
-      'College_Code,College_Name,Course_Code,Course_Name,Sanctioned_Intake,Convenor_Quota,Management_Quota\n' +
-      '004,P.R. Government Degree College,B.Sc-DS,B.Sc Data Science & AI,120,84,36\n' +
-      '004,P.R. Government Degree College,B.Com-CA,B.Com Computer Applications,120,84,36\n' +
-      '004,P.R. Government Degree College,M.B.A,Master of Business Administration,60,42,18\n' +
-      '005,VSM College of Arts & Science,B.Sc-DS,B.Sc Data Science & AI,60,42,18\n' +
-      '005,VSM College of Arts & Science,M.B.A,Master of Business Administration,60,42,18\n' +
-      '006,Sri YN College,B.Sc-DS,B.Sc Data Science & AI,60,42,18\n' +
-      '006,Sri YN College,M.C.A,Master of Computer Applications,60,42,18\n' +
-      '007,DNR College,B.Com-CA,B.Com Computer Applications,120,84,36\n' +
-      '007,DNR College,M.B.A,Master of Business Administration,120,84,36\n' +
-      '008,Ideal Institute of Degree Studies,B.Sc-DS,B.Sc Data Science & AI,60,42,18\n';
-    setSeatMatrixPastedData(demo);
-    parseSeatMatrixText(demo);
   };
 
   const handleExecuteSeatMatrixUpload = async () => {
@@ -1767,29 +1661,6 @@ export const CollegesMasterPage: React.FC = () => {
     } finally {
       setSeatMatrixUploading(false);
     }
-  };
-
-  const loadDemoBulkData = (type: 'COLLEGES' | 'COURSES') => {
-    let demo = '';
-    if (type === 'COLLEGES') {
-      demo =
-        'College_Code,College_Name,Type,Location,District,Principal_Name,Principal_Mobile,Principal_Email,Autonomous,Hostel,Courses_Offered\n' +
-        '004,P.R. Government Degree College,GOVERNMENT,URBAN,Kakinada,Dr. V. Prasad,9440112233,prgdc.kakinada@aknu.edu.in,YES,YES,B.Sc-DS:120; B.Com-CA:120; M.B.A:60\n' +
-        '005,VSM College of Arts & Science,AIDED,RURAL,Dr. B.R. Ambedkar Konaseema,Dr. K. Ranga Rao,9848223344,vsm.ramachandrapuram@aknu.edu.in,YES,NO,B.Sc-DS:60; M.B.A:60\n' +
-        '006,Sri YN College,AIDED,RURAL,West Godavari,Dr. G. Venkanna,9440334455,sriyn.narsapur@aknu.edu.in,YES,YES,B.Sc-DS:60; B.Com-CA:60; M.C.A:60\n' +
-        '007,DNR College,AIDED,URBAN,West Godavari,Dr. Ch. Mohan,9440445566,dnr.bhimavaram@aknu.edu.in,YES,YES,B.Com-CA:120; M.B.A:120; M.C.A:60\n' +
-        '008,Ideal Institute of Degree Studies,UNAIDED,URBAN,Kakinada,Dr. S. Rama Krishna,9848556677,ideal.kakinada@aknu.edu.in,NO,NO,B.Sc-DS:60; B.Com-CA:60\n';
-    } else {
-      demo =
-        'Course_Code,Course_Name,Course_Group,Degree_Level,Duration_Years,Computer_Fee\n' +
-        'M.Sc-CY,M.Sc Organic Chemistry,PG,PG,2,YES\n' +
-        'M.Sc-CS,M.Sc Computer Science,PG,PG,2,YES\n' +
-        'L.L.M-CL,Master of Laws (Constitutional Law),LAW,PG,2,NO\n' +
-        'M.Ed,Master of Education,EDUCATION,PG,2,NO\n' +
-        'B.P.Ed,Bachelor of Physical Education,PHYSICAL_EDUCATION,UG,2,NO\n';
-    }
-    setPastedData(demo);
-    parseDelimitedText(demo, type);
   };
 
   return (
@@ -2180,30 +2051,17 @@ export const CollegesMasterPage: React.FC = () => {
                 title: 'Principal Contact',
                 key: 'contact',
                 width: 220,
-                render: (_, record) => {
-                  const isNamePhone = /^\+?\d[\d\s\-]{7,15}$/.test((record.principalName || '').trim());
-                  const isPlaceholder = (record.principalName || '').startsWith('Principal (');
-                  const known = KNOWN_PRINCIPALS[record.code];
-                  const displayName = (known && (isNamePhone || isPlaceholder || !record.principalName))
-                    ? known.name
-                    : isNamePhone
-                      ? (known?.name || `Dr. Principal`)
-                      : (record.principalName || known?.name || `Dr. Principal (${record.code})`);
-                  const displayMobile = isNamePhone
-                    ? record.principalName
-                    : (record.principalMobile || known?.mobile);
-                  return (
-                    <div style={{ fontSize: '12px' }}>
-                      <div style={{ fontWeight: 600, color: '#002147' }}>{displayName}</div>
-                      {displayMobile && (
-                        <div style={{ color: '#555', fontSize: '11px', fontWeight: 500 }}>{displayMobile}</div>
-                      )}
-                      {record.principalEmail && (
-                        <div style={{ color: '#888', fontSize: '10px' }}>{record.principalEmail}</div>
-                      )}
-                    </div>
-                  );
-                },
+                render: (_, record) => (
+                  <div style={{ fontSize: '12px' }}>
+                    <div style={{ fontWeight: 600, color: '#002147' }}>{record.principalName || '—'}</div>
+                    {record.principalMobile && (
+                      <div style={{ color: '#555', fontSize: '11px', fontWeight: 500 }}>{record.principalMobile}</div>
+                    )}
+                    {record.principalEmail && (
+                      <div style={{ color: '#888', fontSize: '10px' }}>{record.principalEmail}</div>
+                    )}
+                  </div>
+                ),
               },
               {
                 title: 'Actions',
@@ -2510,7 +2368,7 @@ export const CollegesMasterPage: React.FC = () => {
               <Upload.Dragger
                 name="file"
                 multiple={false}
-                accept=".xlsx,.xls,.csv,.txt,.tsv"
+                accept  =".xlsx,.xls,.csv,.txt,.tsv"
                 beforeUpload={(file) => handleFileUpload(file, 'COURSES')}
                 showUploadList={false}
                 style={{ padding: '16px 0', background: '#fafafa', borderRadius: '6px' }}
@@ -2531,14 +2389,7 @@ export const CollegesMasterPage: React.FC = () => {
                   icon={<DownloadOutlined />}
                   onClick={() => downloadSampleTemplate('COURSES')}
                 >
-                  Download Sample Excel (.xlsx) Template
-                </Button>
-                <Button
-                  block
-                  icon={<ThunderboltOutlined />}
-                  onClick={() => loadDemoBulkData('COURSES')}
-                >
-                  Load Demo Courses Data
+                  Download Courses Template (.xlsx)
                 </Button>
               </Space>
             </Col>
@@ -2748,13 +2599,6 @@ export const CollegesMasterPage: React.FC = () => {
                   onClick={downloadSeatMatrixTemplate}
                 >
                   Download Seat Matrix Template (.xlsx)
-                </Button>
-                <Button
-                  block
-                  icon={<ThunderboltOutlined />}
-                  onClick={loadDemoSeatMatrixData}
-                >
-                  Load Demo Seat Matrix Data
                 </Button>
               </Space>
             </Col>

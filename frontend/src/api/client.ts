@@ -36,8 +36,10 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401 && !window.location.pathname.includes('/login')) {
-      // Clear token if invalid
-      // localStorage.removeItem('aknu_access_token');
+      localStorage.removeItem('aknu_access_token');
+      localStorage.removeItem('aknu_user');
+      localStorage.removeItem('aknu_college');
+      window.location.href = '/login';
     }
     return Promise.reject(error);
   },
@@ -125,7 +127,7 @@ export const api = {
 
   // Courses
   courses: {
-    list: (courseGroup?: string) => apiClient.get<Course[]>('/courses', { params: { courseGroup } }),
+    list: (courseGroup?: string, collegeId?: string) => apiClient.get<Course[]>('/courses', { params: { courseGroup, collegeId } }),
     getById: (id: string) => apiClient.get<Course>(`/courses/${id}`),
     create: (data: Partial<Course>) => apiClient.post<Course>('/courses', data),
     update: (id: string, data: Partial<Course>) => apiClient.put<Course>(`/courses/${id}`, data),
@@ -152,15 +154,30 @@ export const api = {
     sign: (id: string) => apiClient.put<Proceeding>(`/proceedings/${id}/sign`),
     bulkApprove: (ids: string[]) => apiClient.post<{ success: boolean; count: number; proceedings: Proceeding[] }>('/proceedings/bulk-approve', { ids }),
     acknowledge: (id: string) => apiClient.put<Proceeding>(`/proceedings/${id}/acknowledge`),
-    bulkUpload: (rows: any[]) =>
+    bulkUploadPdfs: (formData: FormData) =>
       apiClient.post<{
         success: boolean;
-        totalReceived: number;
+        totalUploaded: number;
+        matchedCount: number;
+        unmatchedCount: number;
+        items: Array<{
+          tempKey: string;
+          matched: boolean;
+          college: { id: string; code: string; name: string; district: string } | null;
+          fileMeta: { originalFileName: string; storedFileName: string; fileSizeBytes: number; relativeUrl: string };
+          parsedData: any;
+        }>;
+      }>('/proceedings/bulk-upload-pdfs', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }),
+    bulkConfirmUpload: (items: any[]) =>
+      apiClient.post<{
+        success: boolean;
         proceedingsCreated: number;
         errorsCount: number;
         proceedings: Proceeding[];
-        errors: { row: number; error: string }[];
-      }>('/proceedings/bulk-upload', { rows }),
+        errors: { fileName: string; error: string }[];
+      }>('/proceedings/bulk-confirm-upload', { items }),
     uploadPdf: (formData: FormData) =>
       apiClient.post<{
         success: boolean;
@@ -177,7 +194,36 @@ export const api = {
         proceeding: Proceeding;
         college: any;
       }>('/proceedings/confirm-upload', data),
-    getDownloadUrl: (id: string) => `/api/proceedings/${id}/download-pdf`,
+    delete: (id: string) => apiClient.delete<{ success: boolean; message: string }>(`/proceedings/${id}`),
+    bulkDelete: (ids: string[]) => apiClient.post<{ success: boolean; count: number; message: string }>('/proceedings/bulk-delete', { ids }),
+    getDownloadUrl: (id: string) => {
+      const token = localStorage.getItem('aknu_access_token');
+      return `/api/proceedings/${id}/download-pdf${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    },
+    downloadPdf: async (proceedingId: string, customFileName?: string) => {
+      const token = localStorage.getItem('aknu_access_token');
+      try {
+        const res = await apiClient.get(`/proceedings/${proceedingId}/download-pdf`, {
+          responseType: 'blob',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        const blob = new Blob([res.data], { type: 'application/pdf' });
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        let finalName = customFileName || `AKNU_Proceeding_${proceedingId}.pdf`;
+        if (!finalName.toLowerCase().endsWith('.pdf')) finalName += '.pdf';
+        link.download = finalName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+      } catch (err) {
+        // Fallback to direct navigation / download if blob fetch fails
+        const fallbackUrl = `/api/proceedings/${proceedingId}/download-pdf${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+        window.open(fallbackUrl, '_blank');
+      }
+    },
   },
 
   // Students

@@ -115,7 +115,7 @@ export const CollegeDashboard: React.FC = () => {
                   fontWeight: 900,
                 }}
               >
-                {college?.code || '001'}
+                {college?.code || '—'}
               </div>
               <div>
                 <Title level={4} style={{ color: '#fff', margin: 0 }}>
@@ -123,13 +123,15 @@ export const CollegeDashboard: React.FC = () => {
                 </Title>
                 <div style={{ marginTop: 4 }}>
                   <Space size="small" wrap>
-                    <Tag color="cyan">{college?.type || 'UNAIDED'}</Tag>
-                    <Tag color="geekblue">{college?.location || 'RURAL'}</Tag>
+                    {college?.type && <Tag color="cyan">{college.type}</Tag>}
+                    {college?.location && <Tag color="geekblue">{college.location}</Tag>}
                     {college?.isAutonomous && <Tag color="purple">AUTONOMOUS</Tag>}
                     {college?.hasHostel && <Tag color="orange">RECOGNIZED HOSTEL</Tag>}
-                    <span style={{ color: 'rgba(255,255,255,0.85)', fontSize: '12px' }}>
-                      District: {college?.district || 'East Godavari'}
-                    </span>
+                    {college?.district && (
+                      <span style={{ color: 'rgba(255,255,255,0.85)', fontSize: '12px' }}>
+                        District: {college.district}
+                      </span>
+                    )}
                   </Space>
                 </div>
               </div>

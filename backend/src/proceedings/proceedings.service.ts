@@ -243,137 +243,321 @@ export class ProceedingsService {
     return mockDb.proceedings[index];
   }
 
-  bulkUploadProceedings(rows: any[], approverId?: string) {
-    const errors: { row: number; error: string }[] = [];
-    const grouped = new Map<string, { college: any; year: string; stream: string; items: any[] }>();
+  remove(id: string) {
+    const index = mockDb.proceedings.findIndex((p) => p.id === id);
+    if (index === -1) {
+      throw new NotFoundException(`Proceeding ${id} not found`);
+    }
+    const removed = mockDb.proceedings.splice(index, 1)[0];
 
-    rows.forEach((row, idx) => {
-      const code = String(row.collegeCode || '').trim();
-      const college = mockDb.colleges.find(
-        (c) => c.code.toLowerCase() === code.toLowerCase() || c.id.toLowerCase() === code.toLowerCase(),
-      );
-      if (!college) {
-        errors.push({ row: idx + 1, error: `College with code "${code}" not found` });
-        return;
+    // Safely delete associated PDF file from disk if present
+    if (removed.pdfUrl) {
+      try {
+        const filePath = this.resolveProceedingFilePath(removed.pdfUrl);
+        if (filePath && fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      } catch (err: any) {
+        this.logger.warn(`Could not delete PDF file for proceeding ${id}: ${err.message}`);
       }
-      const year = row.academicYear || '2026-27';
-      const stream = (row.courseGroup || 'UG').toUpperCase();
-      const key = `${college.id}_${year}_${stream}`;
-
-      if (!grouped.has(key)) {
-        grouped.set(key, { college, year, stream, items: [] });
-      }
-
-      const intake = Number(row.sanctionedIntake) || 60;
-      grouped.get(key)!.items.push({
-        courseName: row.courseName,
-        sanctionedIntake: intake,
-        convenorQuota: row.convenorQuota !== undefined ? Number(row.convenorQuota) : Math.round(intake * 0.7),
-        managementQuota: row.managementQuota !== undefined ? Number(row.managementQuota) : Math.round(intake * 0.3),
-        spotAdmission: 0,
-      });
-    });
-
-    const proceedingsCreated: MockProceeding[] = [];
-
-    grouped.forEach(({ college, year, stream, items }) => {
-      const seq = mockDb.proceedings.length + 1;
-      const proceedingNumber = `AKNU/CDC/${stream}/AFFIL/${year}/${college.code}`;
-      const qrVerificationCode = `AKNU-PROC-${year.replace('-', '')}-${college.code}-${seq}`;
-      const dscHash = `SHA256:${Buffer.from(`${proceedingNumber}-${Date.now()}-AKNU-DEAN`).toString('hex')}`;
-
-      const procRecord: MockProceeding = {
-        id: `proc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        proceedingNumber,
-        academicYear: year,
-        collegeId: college.id,
-        courseGroupId: stream,
-        templateType: 'AFFILIATION',
-        status: 'ISSUED',
-        approvedById: approverId,
-        dscSignatureHash: dscHash,
-        issuedAt: new Date().toISOString(),
-        subject: `Grant of Affiliation & Sanction of Course Intake Caps for Academic Year ${year}`,
-        bodyTemplate: `Sub: AKNU - CDC - Grant of Affiliation for Approved Courses - Orders - Issued to ${college.name}.`,
-        conditions: '1. Adhere strictly to sanctioned intake limit; no excess admissions entertained.\n2. Remit all prescribed affiliation fees before cut-off date.\n3. Maintain qualified faculty with university ratification.',
-        qrVerificationCode,
-        createdAt: new Date().toISOString(),
-        items,
-      };
-
-      mockDb.proceedings.push(procRecord);
-      proceedingsCreated.push(procRecord);
-
-      // Auto-sync into college
-      if (!college.courseIntakes) college.courseIntakes = [];
-      if (!college.courseIds) college.courseIds = [];
-      if (!college.streams) college.streams = [];
-      if (!college.streams.includes(stream)) college.streams.push(stream);
-
-      items.forEach((item) => {
-        let crs = mockDb.courses.find(
-          (c) =>
-            c.code.toLowerCase() === item.courseName.toLowerCase() ||
-            c.name.toLowerCase() === item.courseName.toLowerCase(),
-        );
-        const courseCode = crs ? crs.code : `${stream}-${item.courseName.substring(0, 4)}`.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        const courseId = crs ? crs.id : `crs-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-
-        if (!crs) {
-          crs = {
-            id: courseId,
-            code: courseCode,
-            name: item.courseName,
-            stream,
-            courseGroup: stream,
-            degreeType: 'Degree',
-            branch: item.courseName,
-            durationYears: stream === 'UG' ? 3 : 2,
-            degreeLevel: stream === 'UG' ? 'UG' : 'PG',
-            isComputer: item.courseName.toLowerCase().includes('computer'),
-            defaultIntake: item.sanctionedIntake,
-            active: true,
-          };
-          mockDb.courses.push(crs);
-        }
-
-        if (!college.courseIds!.includes(crs.id)) {
-          college.courseIds!.push(crs.id);
-        }
-
-        const intakeEntry = {
-          courseId: crs.id,
-          courseCode,
-          courseName: item.courseName,
-          stream,
-          degreeType: crs.degreeType || 'Degree',
-          branch: crs.branch || item.courseName,
-          sanctionedIntake: item.sanctionedIntake,
-          convenorQuota: item.convenorQuota,
-          managementQuota: item.managementQuota,
-          spotAdmission: 0,
-        };
-
-        const existingCiIdx = college.courseIntakes!.findIndex(
-          (ci) => ci.courseId === crs!.id || ci.courseCode.toLowerCase() === courseCode.toLowerCase(),
-        );
-        if (existingCiIdx !== -1) {
-          college.courseIntakes![existingCiIdx] = intakeEntry;
-        } else {
-          college.courseIntakes!.push(intakeEntry);
-        }
-      });
-    });
+    }
 
     mockDb.save();
     return {
       success: true,
-      totalReceived: rows.length,
-      proceedingsCreated: proceedingsCreated.length,
+      message: `Proceeding ${removed.proceedingNumber} deleted successfully.`,
+      removed,
+    };
+  }
+
+  bulkRemove(ids: string[]) {
+    let deletedCount = 0;
+    const removedList = [];
+
+    for (const id of ids) {
+      const index = mockDb.proceedings.findIndex((p) => p.id === id);
+      if (index !== -1) {
+        const removed = mockDb.proceedings.splice(index, 1)[0];
+        if (removed.pdfUrl) {
+          try {
+            const filePath = this.resolveProceedingFilePath(removed.pdfUrl);
+            if (filePath && fs.existsSync(filePath)) {
+              fs.unlinkSync(filePath);
+            }
+          } catch (_) {}
+        }
+        removedList.push(removed);
+        deletedCount++;
+      }
+    }
+
+    if (deletedCount > 0) {
+      mockDb.save();
+    }
+
+    return {
+      success: true,
+      count: deletedCount,
+      message: `Successfully deleted ${deletedCount} proceedings.`,
+    };
+  }
+
+  /**
+   * Auto-matches an uploaded proceeding PDF to a registered college
+   * by checking filename tokens (e.g. "362 - 19589 - SRI YN..."), PDF text college code, or college name.
+   */
+  private matchCollegeFromPdf(
+    originalFileName: string,
+    parsed: ParsedProceedingResult,
+  ) {
+    const cleanAlpha = (s: string) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const baseName = path.basename(originalFileName, path.extname(originalFileName));
+    const fileTokens = baseName.split(/[\s_\-,]+/).map((t) => t.trim()).filter(Boolean);
+
+    // 1. Exact match on detectedCollegeCode in PDF text
+    if (parsed.detectedCollegeCode) {
+      const m = mockDb.colleges.find(
+        (c) => c.code.toLowerCase() === parsed.detectedCollegeCode!.toLowerCase(),
+      );
+      if (m) return m;
+    }
+
+    // 2. Match college.code against filename tokens (e.g. "362 - ...", "001_...")
+    for (const tok of fileTokens) {
+      const m = mockDb.colleges.find(
+        (c) =>
+          c.code.toLowerCase() === tok.toLowerCase() ||
+          c.code.replace(/^0+/, '') === tok.replace(/^0+/, ''),
+      );
+      if (m) return m;
+    }
+
+    // 3. Match college.code against proceeding number suffix (e.g. .../2026-27/362)
+    const procLastSeg = parsed.proceedingNumber?.split('/').pop()?.trim();
+    if (procLastSeg) {
+      const m = mockDb.colleges.find(
+        (c) => c.code.toLowerCase() === procLastSeg.toLowerCase(),
+      );
+      if (m) return m;
+    }
+
+    // 4. Match college name against PDF "To The Principal ..." text or filename
+    const cleanFileName = cleanAlpha(baseName);
+    const cleanDetectedName = cleanAlpha(parsed.detectedCollegeName || '');
+    for (const c of mockDb.colleges) {
+      const cleanColName = cleanAlpha(c.name);
+      if (!cleanColName) continue;
+      if (
+        (cleanDetectedName && (cleanDetectedName.includes(cleanColName) || cleanColName.includes(cleanDetectedName))) ||
+        cleanFileName.includes(cleanColName)
+      ) {
+        return c;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * BULK PDF UPLOAD & AUTO-PARSE:
+   * Accepts multiple official proceeding PDFs, parses each document,
+   * auto-matches target college, and stores the uploaded PDFs on disk.
+   */
+  async bulkUploadAndParsePdfs(
+    files: Array<{ buffer: Buffer; originalname: string }>,
+    academicYear: string = '2026-27',
+  ) {
+    if (!files || files.length === 0) {
+      throw new BadRequestException('At least one Proceeding PDF file is required.');
+    }
+
+    const baseUploads = ProceedingsService.getUploadsBaseDir();
+    const uploadsDir = path.join(baseUploads, 'proceedings', academicYear);
+    if (!fs.existsSync(uploadsDir)) {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+    }
+
+    const results: Array<{
+      tempKey: string;
+      matched: boolean;
+      college: { id: string; code: string; name: string; district: string } | null;
+      fileMeta: {
+        originalFileName: string;
+        storedFileName: string;
+        fileSizeBytes: number;
+        relativeUrl: string;
+      };
+      parsedData: ParsedProceedingResult;
+    }> = [];
+
+    for (let idx = 0; idx < files.length; idx++) {
+      const file = files[idx];
+      const tempParsed = this.pdfParser.parseProceeding(file.buffer);
+      const matchedCollege = this.matchCollegeFromPdf(file.originalname, tempParsed);
+
+      // Re-parse with matched college hint if found
+      const parsedData = matchedCollege
+        ? this.pdfParser.parseProceeding(file.buffer, {
+            code: matchedCollege.code,
+            name: matchedCollege.name,
+            address: matchedCollege.address,
+            district: matchedCollege.district,
+          })
+        : tempParsed;
+
+      const fileYear = parsedData.academicYear || academicYear;
+      const yearDir = path.join(baseUploads, 'proceedings', fileYear);
+      if (!fs.existsSync(yearDir)) {
+        fs.mkdirSync(yearDir, { recursive: true });
+      }
+
+      const prefix = (matchedCollege?.code || path.basename(file.originalname, '.pdf').slice(0, 12))
+        .replace(/[^a-zA-Z0-9]/g, '_');
+      const safeYear = fileYear.replace(/[^a-zA-Z0-9]/g, '_');
+      const storedFileName = `${prefix}_AKNU_Proceeding_${safeYear}_${Date.now()}_${idx}.pdf`;
+      const storedFilePath = path.join(yearDir, storedFileName);
+
+      fs.writeFileSync(storedFilePath, file.buffer);
+      this.logger.log(`Bulk PDF saved: ${storedFilePath} (${file.originalname})`);
+
+      results.push({
+        tempKey: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        matched: !!matchedCollege,
+        college: matchedCollege
+          ? {
+              id: matchedCollege.id,
+              code: matchedCollege.code,
+              name: matchedCollege.name,
+              district: matchedCollege.district,
+            }
+          : null,
+        fileMeta: {
+          originalFileName: file.originalname,
+          storedFileName,
+          fileSizeBytes: file.buffer.length,
+          relativeUrl: `/uploads/proceedings/${fileYear}/${storedFileName}`,
+        },
+        parsedData,
+      });
+    }
+
+    return {
+      success: true,
+      totalUploaded: results.length,
+      matchedCount: results.filter((r) => r.matched).length,
+      unmatchedCount: results.filter((r) => !r.matched).length,
+      items: results,
+    };
+  }
+
+  /**
+   * BULK PDF CONFIRM & ISSUE:
+   * Commits a batch of parsed PDF proceedings and auto-syncs courses/intakes into each target college.
+   */
+  async confirmBulkProceedingPdfUploads(items: any[], userId?: string) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new BadRequestException('No proceeding PDF items supplied for confirmation.');
+    }
+
+    const issuedProceedings: any[] = [];
+    const errors: Array<{ fileName: string; error: string }> = [];
+
+    for (const item of items) {
+      try {
+        const res = await this.confirmProceedingPdfUpload(item, userId);
+        issuedProceedings.push(res.proceeding);
+      } catch (err: any) {
+        errors.push({
+          fileName: item.originalFileName || item.proceedingNumber || 'Unknown PDF',
+          error: err.message || 'Failed to confirm proceeding upload',
+        });
+      }
+    }
+
+    return {
+      success: true,
+      proceedingsCreated: issuedProceedings.length,
       errorsCount: errors.length,
-      proceedings: proceedingsCreated,
+      proceedings: issuedProceedings,
       errors,
     };
+  }
+
+  public static getUploadsBaseDir(): string {
+    const candidateDirs = [
+      path.resolve(process.cwd(), 'backend/uploads'),
+      path.resolve(process.cwd(), 'uploads'),
+      path.resolve(__dirname, '../../uploads'),
+      path.resolve(__dirname, '../../../uploads'),
+    ];
+    for (const d of candidateDirs) {
+      if (fs.existsSync(d)) {
+        return d;
+      }
+    }
+    const fallback = path.resolve(process.cwd(), 'backend/uploads');
+    try {
+      if (!fs.existsSync(fallback)) {
+        fs.mkdirSync(fallback, { recursive: true });
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  /**
+   * Resolves the actual physical path of an uploaded proceeding PDF file,
+   * checking both root and backend subfolder locations.
+   */
+  public resolveProceedingFilePath(pdfUrl?: string): string | null {
+    if (!pdfUrl) return null;
+
+    const cleanRel = pdfUrl.replace(/^\//, '');
+    const bName = path.basename(pdfUrl);
+
+    const candidates = [
+      pdfUrl,
+      path.resolve(process.cwd(), cleanRel),
+      path.resolve(process.cwd(), 'backend', cleanRel),
+      path.resolve(__dirname, '../../..', cleanRel),
+      path.resolve(__dirname, '../../../../backend', cleanRel),
+      path.resolve(ProceedingsService.getUploadsBaseDir(), cleanRel.replace(/^uploads[\\/]/, '')),
+      path.resolve(ProceedingsService.getUploadsBaseDir(), 'proceedings', bName),
+    ];
+
+    for (const c of candidates) {
+      if (c && fs.existsSync(c)) {
+        try {
+          if (fs.statSync(c).isFile()) {
+            return c;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // Deep search in uploads directories
+    const searchDirs = [
+      path.resolve(process.cwd(), 'backend/uploads/proceedings'),
+      path.resolve(process.cwd(), 'uploads/proceedings'),
+      path.resolve(ProceedingsService.getUploadsBaseDir(), 'proceedings'),
+    ];
+
+    for (const sDir of searchDirs) {
+      if (fs.existsSync(sDir)) {
+        try {
+          const files = fs.readdirSync(sDir, { recursive: true });
+          for (const f of files) {
+            if (typeof f === 'string' && (f.endsWith(bName) || path.basename(f) === bName)) {
+              const fullP = path.join(sDir, f);
+              if (fs.existsSync(fullP) && fs.statSync(fullP).isFile()) {
+                return fullP;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    return null;
   }
 
   /**
@@ -391,8 +575,9 @@ export class ProceedingsService {
       throw new NotFoundException(`College with ID or Code "${collegeId}" not found`);
     }
 
-    // Ensure uploads directory exists
-    const uploadsDir = path.join(process.cwd(), 'uploads', 'proceedings', academicYear);
+    // Ensure uploads directory exists in reliable location
+    const baseUploads = ProceedingsService.getUploadsBaseDir();
+    const uploadsDir = path.join(baseUploads, 'proceedings', academicYear);
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
     }
@@ -475,10 +660,11 @@ export class ProceedingsService {
     const qrVerificationCode = `AKNU-PROC-${year.replace('-', '')}-${college.code}-${Date.now().toString().slice(-4)}`;
     const dscHash = `SHA256:${Buffer.from(`${proceedingNumber}-${Date.now()}-AKNU-VC-DEAN`).toString('hex')}`;
 
-    // 1. Format Proceeding Items
-    const sourceItems = (dto.items && dto.items.length > 0)
-      ? dto.items
-      : ProceedingsPdfParserService.DEFAULT_AKNU_PROGRAMMES;
+    // 1. Format & Aggregate Proceeding Items (Sum duplicate course intakes)
+    const rawSourceItems = Array.isArray(dto.items) ? dto.items : [];
+
+    // Aggregate any duplicate course appearances, summing their intakes
+    const sourceItems = ProceedingsPdfParserService.aggregateCourses(rawSourceItems as any);
 
     const procItems = sourceItems.map((it) => {
       const intake = Number(it.sanctionedIntake) || 60;
@@ -541,13 +727,15 @@ export class ProceedingsService {
     if (!college.courseIds) college.courseIds = [];
     if (!college.courseIntakes) college.courseIntakes = [];
 
-    (dto.items || []).forEach((item) => {
+    sourceItems.forEach((item) => {
       // Find or create in master course catalog
       let crs = mockDb.courses.find(
         (c) =>
           c.code.toLowerCase() === (item.courseCode || '').toLowerCase() ||
           c.name.toLowerCase() === item.courseName.toLowerCase() ||
-          c.name.toLowerCase().includes(item.courseName.toLowerCase()),
+          c.name.toLowerCase().includes(item.courseName.toLowerCase()) ||
+          ProceedingsPdfParserService.normalizeCourseKey(c.name) ===
+            ProceedingsPdfParserService.normalizeCourseKey(item.courseName),
       );
 
       const degType = item.degreeType || 'B.Sc Honours';
@@ -580,7 +768,13 @@ export class ProceedingsService {
       const cqNum = item.convenorQuota !== undefined ? Number(item.convenorQuota) : Math.round(intakeNum * 0.7);
       const mqNum = item.managementQuota !== undefined ? Number(item.managementQuota) : Math.round(intakeNum * 0.3);
 
-      const ciIdx = college.courseIntakes!.findIndex((ci) => ci.courseId === crs!.id || ci.courseCode.toLowerCase() === courseCode.toLowerCase());
+      const ciIdx = college.courseIntakes!.findIndex(
+        (ci) =>
+          ci.courseId === crs!.id ||
+          ci.courseCode.toLowerCase() === courseCode.toLowerCase() ||
+          ProceedingsPdfParserService.normalizeCourseKey(ci.courseName) ===
+            ProceedingsPdfParserService.normalizeCourseKey(item.courseName),
+      );
       const intakeEntry = {
         courseId: crs.id,
         courseCode: courseCode,
@@ -635,6 +829,7 @@ export class ProceedingsService {
 
   /**
    * STREAM PROCEEDING PDF FOR DOWNLOAD
+   * Delivers the exact uploaded PDF from the admin to the College Principal portal.
    */
   async downloadProceedingPdf(id: string, res: Response) {
     const proc = mockDb.proceedings.find((p) => p.id === id || p.proceedingNumber === id);
@@ -643,41 +838,92 @@ export class ProceedingsService {
     }
 
     const college = mockDb.colleges.find((c) => c.id === proc.collegeId);
-    const fileName = proc.originalFileName || `AKNU_Proceeding_${college?.code || 'Col'}_${proc.academicYear}.pdf`;
-
-    if (proc.pdfUrl) {
-      let absolutePath = proc.pdfUrl;
-      if (!path.isAbsolute(absolutePath)) {
-        absolutePath = path.join(process.cwd(), proc.pdfUrl.replace(/^\//, ''));
-      }
-
-      if (fs.existsSync(absolutePath)) {
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-        return fs.createReadStream(absolutePath).pipe(res);
-      }
+    let fileName = proc.originalFileName || `AKNU_Proceeding_${college?.code || 'Col'}_${proc.academicYear || '2026-27'}.pdf`;
+    if (!fileName.toLowerCase().endsWith('.pdf')) {
+      fileName += '.pdf';
     }
 
-    // Fallback if raw binary file was not saved on disk (e.g. mock seeded item):
-    // Generate certified text/pdf response
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace('.pdf', '.txt')}"`);
-    const content = [
-      'ADIKAVI NANNAYA UNIVERSITY - COLLEGE DEVELOPMENT COUNCIL',
-      `OFFICIAL PROCEEDING ORDER: ${proc.proceedingNumber}`,
-      `College: ${college?.name} (${college?.code})`,
-      `Academic Year: ${proc.academicYear} | Stream: ${proc.courseGroupId}`,
-      `Digital Signature: ${proc.dscSignatureHash || 'CERTIFIED DSC'}`,
-      `QR Verification Code: ${proc.qrVerificationCode}`,
-      '\nAPPROVED SANCTIONED COURSES & INTAKES:\n',
-      ...proc.items.map(
-        (it, idx) =>
-          `${idx + 1}. ${it.courseName} | Sanctioned Intake: ${it.sanctionedIntake} (CQ: ${it.convenorQuota}, MQ: ${it.managementQuota})`,
-      ),
-      '\nREGULATORY CONDITIONS:\n',
-      proc.conditions,
-    ].join('\n');
+    // 1. Locate and stream the exact official PDF uploaded by the administrator
+    const resolvedPath = this.resolveProceedingFilePath(proc.pdfUrl);
 
-    return res.send(content);
+    if (resolvedPath && fs.existsSync(resolvedPath)) {
+      this.logger.log(`Serving uploaded proceeding PDF to client: ${resolvedPath} (${fs.statSync(resolvedPath).size} bytes)`);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      return fs.createReadStream(resolvedPath).pipe(res);
+    }
+
+    // 2. Fallback: If no physical PDF was uploaded (e.g. manually drafted item), generate an official PDF using PDFKit
+    this.logger.log(`No physical PDF found for proceeding ${id}. Generating official university PDF on the fly.`);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+
+    const PDFDocument = require('pdfkit');
+    const doc = new PDFDocument({ margin: 40, size: 'A4' });
+    doc.pipe(res);
+
+    // University Header
+    doc.fontSize(16).font('Helvetica-Bold').text('ADIKAVI NANNAYA UNIVERSITY', { align: 'center' });
+    doc.fontSize(10).font('Helvetica').text('RAJAMAHENDRAVARAM, EAST GODAVARI, ANDHRA PRADESH - 533296', { align: 'center' });
+    doc.fontSize(11).font('Helvetica-Bold').text('COLLEGE DEVELOPMENT COUNCIL (CDC)', { align: 'center' });
+    doc.moveDown(0.5);
+    doc.moveTo(40, doc.y).lineTo(555, doc.y).stroke('#002147');
+    doc.moveDown(0.5);
+
+    // Proceeding Order Metadata
+    doc.fontSize(10).font('Helvetica-Bold').text(`PROCEEDING NO: ${proc.proceedingNumber}`);
+    doc.fontSize(9).font('Helvetica').text(`Academic Year: ${proc.academicYear} | Stream: ${proc.courseGroupId} | Date: ${new Date(proc.issuedAt || proc.createdAt).toLocaleDateString()}`);
+    doc.text(`Target College: ${college?.name || 'Affiliated College'} (Code: ${college?.code || 'N/A'})`);
+    doc.text(`Address: ${college?.address || 'Andhra Pradesh'}`);
+    doc.moveDown(0.5);
+
+    // Subject & Order
+    doc.font('Helvetica-Bold').text('SUBJECT:');
+    doc.font('Helvetica').text(proc.subject || `Provisional Affiliation Accorded for Academic Year ${proc.academicYear}`);
+    doc.moveDown(0.5);
+    doc.font('Helvetica-Bold').text('ORDER:');
+    doc.font('Helvetica').text(proc.bodyTemplate || 'Conditional Affiliation is hereby granted for the approved single-major programmes and sanctioned intakes placed hereunder.');
+    doc.moveDown(0.8);
+
+    // Sanctioned Programmes Matrix Table
+    doc.font('Helvetica-Bold').text('SANCTIONED SINGLE-MAJOR PROGRAMMES & INTAKE MATRIX:');
+    doc.moveDown(0.3);
+
+    doc.fontSize(9).font('Helvetica-Bold');
+    doc.text('No.', 40, doc.y, { width: 30, continued: true });
+    doc.text('Programme / Course', 70, doc.y, { width: 260, continued: true });
+    doc.text('Intake', 330, doc.y, { width: 70, continued: true });
+    doc.text('CQ (70%)', 400, doc.y, { width: 70, continued: true });
+    doc.text('MQ (30%)', 470, doc.y, { width: 70 });
+    doc.moveDown(0.2);
+    doc.moveTo(40, doc.y).lineTo(555, doc.y).stroke('#888888');
+    doc.moveDown(0.3);
+
+    doc.font('Helvetica').fontSize(8.5);
+    (proc.items || []).forEach((item, idx) => {
+      doc.text(String(idx + 1), 40, doc.y, { width: 30, continued: true });
+      doc.text(item.courseName, 70, doc.y, { width: 260, continued: true });
+      doc.text(String(item.sanctionedIntake), 330, doc.y, { width: 70, continued: true });
+      doc.text(String(item.convenorQuota), 400, doc.y, { width: 70, continued: true });
+      doc.text(String(item.managementQuota), 470, doc.y, { width: 70 });
+      doc.moveDown(0.2);
+    });
+
+    const totalIntake = (proc.items || []).reduce((sum, it) => sum + (it.sanctionedIntake || 0), 0);
+    doc.moveDown(0.2);
+    doc.moveTo(40, doc.y).lineTo(555, doc.y).stroke('#002147');
+    doc.moveDown(0.3);
+    doc.font('Helvetica-Bold').fontSize(9);
+    doc.text('TOTAL SANCTIONED SEATS:', 70, doc.y, { width: 260, continued: true });
+    doc.text(String(totalIntake), 330, doc.y, { width: 70 });
+    doc.moveDown(0.8);
+
+    // DSC Digital Signature Info
+    doc.font('Helvetica-Bold').fontSize(9).text('AUTHENTICATION & DIGITAL SIGNATURE:');
+    doc.font('Helvetica').fontSize(8).text(`DSC Signature Hash: ${proc.dscSignatureHash || 'SHA256:AKNU_CERTIFIED_SIGNATURE'}`);
+    doc.text(`QR Verification Code: ${proc.qrVerificationCode}`);
+    doc.text('Digitally Signed By: PROF. S. PRASANNA SREE (VICE-CHANCELLOR) / DEAN CDC');
+
+    doc.end();
   }
 }

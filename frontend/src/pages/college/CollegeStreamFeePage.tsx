@@ -115,6 +115,7 @@ export const CollegeStreamFeePage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<string>(tab);
   const [collegeData, setCollegeData] = useState<any>(college);
+  const [enrolledStudents, setEnrolledStudents] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
   // Active Stream Definition
@@ -136,14 +137,17 @@ export const CollegeStreamFeePage: React.FC = () => {
     }
   }, [tab]);
 
-  // Load Fresh College Data & Courses
+  // Load Fresh College Data, Courses & Enrolled Students
   useEffect(() => {
     if (college?.id) {
       setLoading(true);
-      api.colleges
-        .getById(college.id)
-        .then((res) => {
-          setCollegeData(res.data);
+      Promise.all([
+        api.colleges.getById(college.id),
+        api.students.list({ collegeId: college.id }),
+      ])
+        .then(([colRes, stuRes]) => {
+          setCollegeData(colRes.data);
+          setEnrolledStudents(stuRes.data || []);
         })
         .catch(console.error)
         .finally(() => setLoading(false));
@@ -192,8 +196,8 @@ export const CollegeStreamFeePage: React.FC = () => {
     minorityF: number;
   }
 
-  const storageKey = `aknu_admissions_${college?.code || '001'}_${streamKey}_2025-26`;
-  const paymentStorageKey = `aknu_payment_${college?.code || '001'}_${streamKey}_2025-26`;
+  const storageKey = `aknu_admissions_${college?.code || college?.id || 'college'}_${streamKey}_2026-27`;
+  const paymentStorageKey = `aknu_payment_${college?.code || college?.id || 'college'}_${streamKey}_2026-27`;
 
   const [admissionRows, setAdmissionRows] = useState<AdmissionRow[]>(() => {
     try {
@@ -203,51 +207,56 @@ export const CollegeStreamFeePage: React.FC = () => {
     return [];
   });
 
-  // Initialize Admission Rows if empty
+  // Initialize Admission Rows dynamically from real enrolled students & sanctioned courses
   useEffect(() => {
     if (streamCourses.length > 0 && admissionRows.length === 0) {
       const initRows: AdmissionRow[] = [];
       streamCourses.forEach((c: any) => {
         const duration = c.durationYears || c.course?.durationYears || streamInfo.defaultDuration;
-        const intake = c.sanctionedIntake || c.defaultIntake || 60;
-        const cq = c.convenorQuota || Math.round(intake * 0.7);
-        const mq = c.managementQuota || Math.round(intake * 0.3);
+        const intake = c.sanctionedIntake || c.defaultIntake || 0;
 
         for (let yr = 1; yr <= duration; yr++) {
-          // Pre-populate sensible historic attrition for Y2/Y3
-          const isY1 = yr === 1;
-          const drop = isY1 ? 0 : Math.floor(Math.random() * 3);
-          const det = isY1 ? 0 : Math.floor(Math.random() * 2);
+          const yearStudents = enrolledStudents.filter(
+            (s: any) =>
+              (s.courseId === c.id || s.courseCode === c.code || s.courseName === c.name) &&
+              Number(s.yearOfStudy) === yr,
+          );
+          const active = yearStudents.filter((s: any) => s.status === 'ACTIVE' || s.status === 'PROMOTED');
+          const dropped = yearStudents.filter((s: any) => s.status === 'LEFT' || s.status === 'DISCONTINUED').length;
+          const detained = yearStudents.filter((s: any) => s.status === 'DETAINED').length;
+
+          const countCat = (cat: string, g: string) =>
+            active.filter((s: any) => s.category === cat && s.gender === g).length;
 
           initRows.push({
             courseId: c.id,
-            courseCode: c.code || c.course?.code || 'CRS',
-            courseName: c.name || c.course?.name || 'Academic Course',
+            courseCode: c.code || c.course?.code || '',
+            courseName: c.name || c.course?.name || '',
             yearOfStudy: yr,
             sanctionedIntake: intake,
-            convenorQuota: Math.max(0, cq - drop),
-            spotAdmission: isY1 ? 2 : 0,
-            managementQuota: mq,
-            droppedCount: drop,
-            detainedCount: det,
-            scM: 5,
-            scF: 6,
-            stM: 2,
-            stF: 2,
-            bcM: 15,
-            bcF: 16,
-            ocM: 6,
-            ocF: 8,
-            phM: 0,
-            phF: 0,
-            minorityM: 1,
-            minorityF: 1,
+            convenorQuota: active.filter((s: any) => s.quota === 'CONVENOR').length,
+            spotAdmission: active.filter((s: any) => s.quota === 'SPOT').length,
+            managementQuota: active.filter((s: any) => s.quota === 'MANAGEMENT').length,
+            droppedCount: dropped,
+            detainedCount: detained,
+            scM: countCat('SC', 'MALE'),
+            scF: countCat('SC', 'FEMALE'),
+            stM: countCat('ST', 'MALE'),
+            stF: countCat('ST', 'FEMALE'),
+            bcM: countCat('BC', 'MALE'),
+            bcF: countCat('BC', 'FEMALE'),
+            ocM: countCat('OC', 'MALE'),
+            ocF: countCat('OC', 'FEMALE'),
+            phM: active.filter((s: any) => s.isPh && s.gender === 'MALE').length,
+            phF: active.filter((s: any) => s.isPh && s.gender === 'FEMALE').length,
+            minorityM: active.filter((s: any) => s.isMinority && s.gender === 'MALE').length,
+            minorityF: active.filter((s: any) => s.isMinority && s.gender === 'FEMALE').length,
           });
         }
       });
       setAdmissionRows(initRows);
     }
-  }, [streamCourses, streamInfo.defaultDuration]);
+  }, [streamCourses, streamInfo.defaultDuration, enrolledStudents]);
 
   // Update a single cell in admission matrix
   const handleCellChange = (index: number, field: keyof AdmissionRow, val: number) => {
@@ -751,7 +760,7 @@ export const CollegeStreamFeePage: React.FC = () => {
                 </Tag>
               </div>
               <div style={{ color: 'rgba(255,255,255,0.8)', fontSize: '12px', marginTop: 3 }}>
-                Affiliation Fee & Student Return Portal • AY 2025–26 • College Code: {college?.code || '001'}
+                Affiliation Fee & Student Return Portal • AY 2026–27 • College Code: {college?.code || '—'}
               </div>
             </div>
           </Space>

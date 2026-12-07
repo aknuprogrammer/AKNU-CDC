@@ -58,6 +58,13 @@ body {
   overflow-x: auto;
 }
 
+.compact-full-upload,
+.compact-full-upload .ant-upload,
+.compact-full-upload .ant-upload-select {
+  width: 100% !important;
+  display: block !important;
+}
+
 /* Sidebar Edge Collapse/Expand Trigger */
 .sidebar-edge-toggle {
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);

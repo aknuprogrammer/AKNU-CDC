@@ -206,9 +206,10 @@ export class MockDatabase {
   public lateFeeWaivers: any[] = [];
 
   private saveTimer: NodeJS.Timeout | null = null;
+  private isDirty: boolean = false;
 
   constructor() {
-    this.seedMockData();
+    this.seedSystemAccounts();
     this.loadFromDisk();
     this.registerExitHooks();
   }
@@ -262,12 +263,8 @@ export class MockDatabase {
       if (Array.isArray(data.colleges)) {
         this.colleges = data.colleges;
       }
-      if (Array.isArray(data.courses) && data.courses.length > 0) {
-        const seedMap = new Map(this.courses.map((c) => [c.id, c]));
-        for (const crs of data.courses) {
-          seedMap.set(crs.id, crs);
-        }
-        this.courses = Array.from(seedMap.values());
+      if (Array.isArray(data.courses)) {
+        this.courses = data.courses;
       }
       if (Array.isArray(data.students)) {
         this.students = data.students;
@@ -313,6 +310,7 @@ export class MockDatabase {
   }
 
   public saveToDisk(): void {
+    let tmpPath = '';
     try {
       const filePath = this.getStorageFilePath();
       const dir = path.dirname(filePath);
@@ -336,15 +334,30 @@ export class MockDatabase {
         savedAt: new Date().toISOString(),
       };
 
-      const tmpPath = `${filePath}.tmp.${Date.now()}`;
-      fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf-8');
-      fs.renameSync(tmpPath, filePath);
+      const serialized = JSON.stringify(payload, null, 2);
+      tmpPath = `${filePath}.tmp.${Date.now()}`;
+      fs.writeFileSync(tmpPath, serialized, 'utf-8');
+      try {
+        fs.renameSync(tmpPath, filePath);
+        tmpPath = '';
+      } catch (_) {
+        // Fallback when file handle is locked on Windows
+        fs.writeFileSync(filePath, serialized, 'utf-8');
+      }
+      this.isDirty = false;
     } catch (err) {
       console.warn('[MockDatabase] Failed to write persistent store to disk:', (err as Error).message);
+    } finally {
+      if (tmpPath && fs.existsSync(tmpPath)) {
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch (_) {}
+      }
     }
   }
 
   public save(): void {
+    this.isDirty = true;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
     }
@@ -359,30 +372,37 @@ export class MockDatabase {
 
   private registerExitHooks(): void {
     const interval = setInterval(() => {
-      this.saveToDisk();
+      if (this.isDirty) {
+        this.saveToDisk();
+      }
     }, 2000);
     if (interval.unref) {
       interval.unref();
     }
 
     process.on('beforeExit', () => {
-      this.saveToDisk();
+      if (this.isDirty) {
+        this.saveToDisk();
+      }
     });
     process.on('SIGINT', () => {
-      this.saveToDisk();
+      if (this.isDirty) {
+        this.saveToDisk();
+      }
       process.exit(0);
     });
     process.on('SIGTERM', () => {
-      this.saveToDisk();
+      if (this.isDirty) {
+        this.saveToDisk();
+      }
       process.exit(0);
     });
   }
 
-  private seedMockData() {
-    // 1. Colleges: Empty initially - to be added dynamically
-    this.colleges = [];
+  private seedSystemAccounts() {
+    const defaultPassword = process.env.ADMIN_DEFAULT_PASSWORD || 'Aknu@2026';
 
-    // 2. University Logins: Super Admin, Dean CDC (all module access), and course-wise section logins
+    // Core University System Administrative Logins (required for initial portal access)
     this.users = [
       {
         id: 'usr-admin',
@@ -392,373 +412,70 @@ export class MockDatabase {
         role: 'SUPER_ADMIN',
         courseSection: 'ALL',
         isActive: true,
+        password: defaultPassword,
       },
       {
         id: 'usr-dean',
         email: 'dean.cdc@aknu.edu.in',
         phone: '9848023456',
-        name: 'Prof. P. Suresh Varma (Dean CDC - All Modules Access)',
+        name: 'Dean CDC (All Modules Access)',
         role: 'DEAN_CDC',
         courseSection: 'ALL',
         isActive: true,
+        password: defaultPassword,
       },
       {
         id: 'usr-sec-ug',
         email: 'section.ug@aknu.edu.in',
         phone: '9848067890',
-        name: 'UG Section Officer (Undergraduate Courses)',
+        name: 'UG Section Officer',
         role: 'SECTION_OFFICER',
         courseSection: 'UG',
         isActive: true,
+        password: defaultPassword,
       },
       {
         id: 'usr-sec-pg',
         email: 'section.pg@aknu.edu.in',
         phone: '9848078901',
-        name: 'PG Section Officer (M.B.A, M.C.A, M.Com, M.Sc, M.A)',
+        name: 'PG Section Officer',
         role: 'SECTION_OFFICER',
         courseSection: 'PG',
         isActive: true,
+        password: defaultPassword,
       },
       {
         id: 'usr-sec-education',
         email: 'section.education@aknu.edu.in',
         phone: '9848089012',
-        name: 'Education Section Officer (B.Ed, M.Ed, B.P.Ed, M.P.Ed)',
+        name: 'Education Section Officer',
         role: 'SECTION_OFFICER',
         courseSection: 'EDUCATION',
         isActive: true,
+        password: defaultPassword,
       },
       {
         id: 'usr-sec-law',
         email: 'section.law@aknu.edu.in',
         phone: '9848090123',
-        name: 'LAW Section Officer (L.L.B, L.L.M)',
+        name: 'LAW Section Officer',
         role: 'SECTION_OFFICER',
         courseSection: 'LAW',
         isActive: true,
+        password: defaultPassword,
       },
     ];
 
-    // 3. Courses Master: Pre-populated with clear 3-Level Dynamic Academic Hierarchy
-    // Level 1: Stream (UG/PG/LAW/EDUCATION) -> Level 2: Degree (B.Tech, B.Sc, MBA, LLB, B.Ed) -> Level 3: Branch (CSE, ECE, Data Science, etc.)
-    this.courses = [
-      // --- UG -> B.Tech ---
-      {
-        id: 'crs-btech-cse',
-        code: 'B.Tech-CSE',
-        name: 'B.Tech Computer Science & Engineering',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Tech',
-        branch: 'CSE',
-        durationYears: 4,
-        degreeLevel: 'UG',
-        isComputer: true,
-        defaultIntake: 60,
-        active: true,
-      },
-      {
-        id: 'crs-btech-ece',
-        code: 'B.Tech-ECE',
-        name: 'B.Tech Electronics & Communication Engineering',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Tech',
-        branch: 'ECE',
-        durationYears: 4,
-        degreeLevel: 'UG',
-        isComputer: true,
-        defaultIntake: 60,
-        active: true,
-      },
-      {
-        id: 'crs-btech-civil',
-        code: 'B.Tech-Civil',
-        name: 'B.Tech Civil Engineering',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Tech',
-        branch: 'Civil Engineering',
-        durationYears: 4,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 60,
-        active: true,
-      },
-      {
-        id: 'crs-btech-mech',
-        code: 'B.Tech-Mech',
-        name: 'B.Tech Mechanical Engineering',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Tech',
-        branch: 'Mechanical Engineering',
-        durationYears: 4,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 60,
-        active: true,
-      },
-      // --- UG -> B.Sc ---
-      {
-        id: 'crs-bsc-ds',
-        code: 'B.Sc-DS',
-        name: 'B.Sc Data Science & AI',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Sc',
-        branch: 'Data Science & AI',
-        durationYears: 3,
-        degreeLevel: 'UG',
-        isComputer: true,
-        defaultIntake: 50,
-        active: true,
-      },
-      {
-        id: 'crs-bsc-cs',
-        code: 'B.Sc-CS',
-        name: 'B.Sc Computer Science',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Sc',
-        branch: 'Computer Science',
-        durationYears: 3,
-        degreeLevel: 'UG',
-        isComputer: true,
-        defaultIntake: 50,
-        active: true,
-      },
-      {
-        id: 'crs-bsc-mpc',
-        code: 'B.Sc-MPC',
-        name: 'B.Sc Mathematics, Physics & Chemistry',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Sc',
-        branch: 'MPC',
-        durationYears: 3,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 50,
-        active: true,
-      },
-      // --- UG -> B.Com ---
-      {
-        id: 'crs-bcom-ca',
-        code: 'B.Com-CA',
-        name: 'B.Com Computer Applications',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Com',
-        branch: 'Computer Applications',
-        durationYears: 3,
-        degreeLevel: 'UG',
-        isComputer: true,
-        defaultIntake: 60,
-        active: true,
-      },
-      {
-        id: 'crs-bcom-gen',
-        code: 'B.Com-Gen',
-        name: 'B.Com General',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.Com',
-        branch: 'General',
-        durationYears: 3,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 60,
-        active: true,
-      },
-      // --- UG -> B.A ---
-      {
-        id: 'crs-ba-hep',
-        code: 'B.A-HEP',
-        name: 'B.A History, Economics & Politics',
-        stream: 'UG',
-        courseGroup: 'UG',
-        degreeType: 'B.A',
-        branch: 'History, Economics & Politics',
-        durationYears: 3,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 50,
-        active: true,
-      },
-      // --- PG -> M.B.A ---
-      {
-        id: 'crs-mba',
-        code: 'M.B.A',
-        name: 'Master of Business Administration',
-        stream: 'PG',
-        courseGroup: 'PG',
-        degreeType: 'M.B.A',
-        branch: 'Business Administration',
-        durationYears: 2,
-        degreeLevel: 'PG',
-        isComputer: true,
-        defaultIntake: 60,
-        active: true,
-      },
-      // --- PG -> M.C.A ---
-      {
-        id: 'crs-mca',
-        code: 'M.C.A',
-        name: 'Master of Computer Applications',
-        stream: 'PG',
-        courseGroup: 'PG',
-        degreeType: 'M.C.A',
-        branch: 'Computer Applications',
-        durationYears: 2,
-        degreeLevel: 'PG',
-        isComputer: true,
-        defaultIntake: 60,
-        active: true,
-      },
-      // --- PG -> M.Sc ---
-      {
-        id: 'crs-msc-chem',
-        code: 'M.Sc-OrgChem',
-        name: 'M.Sc Organic Chemistry',
-        stream: 'PG',
-        courseGroup: 'PG',
-        degreeType: 'M.Sc',
-        branch: 'Organic Chemistry',
-        durationYears: 2,
-        degreeLevel: 'PG',
-        isComputer: false,
-        defaultIntake: 30,
-        active: true,
-      },
-      {
-        id: 'crs-msc-cs',
-        code: 'M.Sc-CS',
-        name: 'M.Sc Computer Science',
-        stream: 'PG',
-        courseGroup: 'PG',
-        degreeType: 'M.Sc',
-        branch: 'Computer Science',
-        durationYears: 2,
-        degreeLevel: 'PG',
-        isComputer: true,
-        defaultIntake: 30,
-        active: true,
-      },
-      // --- LAW -> LL.B & LL.M ---
-      {
-        id: 'crs-llb-3y',
-        code: 'LL.B-3Y',
-        name: 'Bachelor of Laws (3 Years)',
-        stream: 'LAW',
-        courseGroup: 'LAW',
-        degreeType: 'LL.B',
-        branch: 'General Law',
-        durationYears: 3,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 120,
-        active: true,
-      },
-      {
-        id: 'crs-ballb-5y',
-        code: 'B.A.LL.B-5Y',
-        name: 'B.A. LL.B (5 Years Integrated)',
-        stream: 'LAW',
-        courseGroup: 'LAW',
-        degreeType: 'LL.B',
-        branch: 'Integrated Law',
-        durationYears: 5,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 60,
-        active: true,
-      },
-      {
-        id: 'crs-llm',
-        code: 'LL.M',
-        name: 'Master of Laws (Constitutional Law)',
-        stream: 'LAW',
-        courseGroup: 'LAW',
-        degreeType: 'LL.M',
-        branch: 'Constitutional Law',
-        durationYears: 2,
-        degreeLevel: 'PG',
-        isComputer: false,
-        defaultIntake: 30,
-        active: true,
-      },
-      // --- EDUCATION -> B.Ed & M.Ed ---
-      {
-        id: 'crs-bed',
-        code: 'B.Ed',
-        name: 'Bachelor of Education',
-        stream: 'EDUCATION',
-        courseGroup: 'EDUCATION',
-        degreeType: 'B.Ed',
-        branch: 'Secondary Education',
-        durationYears: 2,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 100,
-        active: true,
-      },
-      {
-        id: 'crs-med',
-        code: 'M.Ed',
-        name: 'Master of Education',
-        stream: 'EDUCATION',
-        courseGroup: 'EDUCATION',
-        degreeType: 'M.Ed',
-        branch: 'Advanced Pedagogy',
-        durationYears: 2,
-        degreeLevel: 'PG',
-        isComputer: false,
-        defaultIntake: 50,
-        active: true,
-      },
-      {
-        id: 'crs-bped',
-        code: 'B.P.Ed',
-        name: 'Bachelor of Physical Education',
-        stream: 'EDUCATION',
-        courseGroup: 'EDUCATION',
-        degreeType: 'B.P.Ed',
-        branch: 'Physical Education',
-        durationYears: 2,
-        degreeLevel: 'UG',
-        isComputer: false,
-        defaultIntake: 50,
-        active: true,
-      },
-    ];
-
-    // 4. Colleges (Empty - add/upload dynamically)
+    // All operational collections start empty and are populated dynamically
+    this.courses = [];
     this.colleges = [];
-
-    // 5. Students (Empty - add/upload dynamically)
     this.students = [];
-
-    // 6. Faculty (Empty - add dynamically)
     this.faculty = [];
-
-    // 7. Proceedings (Empty - draft and issue dynamically)
     this.proceedings = [];
-
-    // 8. Demands (Empty - generate dynamically via pure Fee Engine)
     this.demands = [];
-
-    // 9. Payments (Empty - pay dynamically)
     this.payments = [];
-
-    // 10. Workflow Queries (Empty - submit dynamically)
     this.workflowQueries = [];
-
-    // 11. Notifications (Empty - dispatch dynamically)
     this.notifications = [];
-
-    // 12. Late Fee Waivers & Audit Logs (Empty)
     this.lateFeeWaivers = [];
     this.auditLogs = [];
   }

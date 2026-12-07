@@ -1,34 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { mockDb, MockCollege } from '../common/mock-db';
 
-const KNOWN_PRINCIPALS: Record<string, { name: string; mobile: string }> = {
-  '001': { name: 'Dr. K. Srinivas Rao', mobile: '9440123456' },
-  '002': { name: 'Dr. P. Lakshmi Devi', mobile: '9848123456' },
-  '003': { name: 'Dr. M. Satyanarayana', mobile: '9440987654' },
-  '004': { name: 'Dr. V. Prasad', mobile: '9440112233' },
-  '005': { name: 'Dr. K. Ranga Rao', mobile: '9848223344' },
-  '006': { name: 'Dr. G. Venkanna', mobile: '9440334455' },
-  '007': { name: 'Dr. Ch. Mohan', mobile: '9440445566' },
-  '008': { name: 'Dr. S. Rama Krishna', mobile: '9848556677' },
-};
-
 @Injectable()
 export class CollegesService {
   findAll(query?: { search?: string; type?: string; location?: string; district?: string }) {
-    // Restore original names for any colleges
-    mockDb.colleges.forEach((c) => {
-      const isPhone = /^\+?\d[\d\s\-]{7,15}$/.test((c.principalName || '').trim());
-      const isPlaceholder = (c.principalName || '').startsWith('Principal (');
-      const known = KNOWN_PRINCIPALS[c.code];
-      if ((isPhone || isPlaceholder) && known) {
-        c.principalName = known.name;
-        c.principalMobile = known.mobile;
-      } else if (isPhone) {
-        c.principalMobile = c.principalName.trim();
-        c.principalName = known?.name || 'Dr. Principal';
-      }
-    });
-
     let result = mockDb.colleges;
 
     if (query?.search) {
@@ -81,17 +56,6 @@ export class CollegesService {
       throw new NotFoundException(`College ${idOrCode} not found`);
     }
 
-    const isPhone = /^\+?\d[\d\s\-]{7,15}$/.test((college.principalName || '').trim());
-    const isPlaceholder = (college.principalName || '').startsWith('Principal (');
-    const known = KNOWN_PRINCIPALS[college.code];
-    if ((isPhone || isPlaceholder) && known) {
-      college.principalName = known.name;
-      college.principalMobile = known.mobile;
-    } else if (isPhone) {
-      college.principalMobile = college.principalName.trim();
-      college.principalName = known?.name || 'Dr. Principal';
-    }
-
     // Attach approved courses, students count, demands summary
     const students = mockDb.students.filter((s) => s.collegeId === college.id);
     const demands = mockDb.demands.filter((d) => d.collegeId === college.id);
@@ -125,22 +89,8 @@ export class CollegesService {
   create(data: Partial<MockCollege>) {
     const code = (data.code || `${mockDb.colleges.length + 1}`.padStart(3, '0')).toUpperCase();
     const tempPassword = data.tempPassword || `Aknu@${code}`;
-    const known = KNOWN_PRINCIPALS[code];
-    let principalName = data.principalName?.trim();
-    let principalMobile = data.principalMobile?.trim();
-
-    if (!principalName || /^\+?\d[\d\s\-]{7,15}$/.test(principalName) || principalName.startsWith('Principal (')) {
-      if (/^\+?\d[\d\s\-]{7,15}$/.test(principalName || '')) {
-        principalMobile = principalName;
-      }
-      principalName = known?.name || `Dr. Principal`;
-      if (!principalMobile && known) {
-        principalMobile = known.mobile;
-      }
-    }
-    if (!principalMobile) {
-      principalMobile = known?.mobile || '9440999999';
-    }
+    const principalName = data.principalName?.trim() || '';
+    const principalMobile = data.principalMobile?.trim() || '';
 
     let courseIds: string[] = [];
     const parsedIntakesMap: Record<string, number> = {};
@@ -206,20 +156,20 @@ export class CollegesService {
     const newCollege: MockCollege = {
       id: `col-${code.toLowerCase()}`,
       code: code,
-      name: data.name || `Affiliated College (${code})`,
+      name: data.name || '',
       type: data.type || 'UNAIDED',
       isAutonomous: !!data.isAutonomous,
       location: data.location || 'RURAL',
-      district: data.district || 'East Godavari',
-      address: data.address || 'Andhra Pradesh',
-      pincode: data.pincode || '533001',
+      district: data.district || '',
+      address: data.address || '',
+      pincode: data.pincode || '',
       principalName,
       principalMobile,
-      principalEmail: data.principalEmail || `principal.${code.toLowerCase()}@aknu.edu.in`,
+      principalEmail: data.principalEmail || '',
       hasHostel: !!data.hasHostel,
       active: true,
       createdAt: new Date().toISOString(),
-      streams: streams.length > 0 ? streams : ['UG'],
+      streams,
       courseIds,
       courseIntakes,
       tempPassword: tempPassword,
@@ -287,6 +237,7 @@ export class CollegesService {
     let mappedCoursesCount = 0;
     const errors: Array<{ row: number; error: string }> = [];
     const affectedColleges = new Set<string>();
+    const thisBatchMapped = new Set<string>();
 
     rows.forEach((row, idx) => {
       const rowNum = idx + 1;
@@ -353,10 +304,19 @@ export class CollegesService {
         spotAdmission: 0,
       };
 
-      if (existingIdx !== -1) {
+      const batchKey = `${college.id}_${course.id}`;
+      if (existingIdx !== -1 && thisBatchMapped.has(batchKey)) {
+        // Appears multiple times in this batch -> sum up intakes!
+        college.courseIntakes[existingIdx].sanctionedIntake += intake;
+        const totalIntake = college.courseIntakes[existingIdx].sanctionedIntake;
+        college.courseIntakes[existingIdx].convenorQuota = Math.round(totalIntake * 0.7);
+        college.courseIntakes[existingIdx].managementQuota = totalIntake - college.courseIntakes[existingIdx].convenorQuota;
+      } else if (existingIdx !== -1) {
         college.courseIntakes[existingIdx] = entry;
+        thisBatchMapped.add(batchKey);
       } else {
         college.courseIntakes.push(entry);
+        thisBatchMapped.add(batchKey);
       }
 
       affectedColleges.add(college.id);

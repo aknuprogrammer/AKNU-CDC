@@ -25,6 +25,8 @@ export interface ParsedProceedingResult {
   collegeAddress: string;
   collegeCategory: string;
   minorityStatus: string;
+  detectedCollegeCode?: string;
+  detectedCollegeName?: string;
   totalSanctionedIntake: number;
   items: ParsedCourseItem[];
   conditions: string[];
@@ -36,244 +38,6 @@ export interface ParsedProceedingResult {
 @Injectable()
 export class ProceedingsPdfParserService {
   private readonly logger = new Logger(ProceedingsPdfParserService.name);
-
-  // Standard official AKNU single major course matrix as established by University Proceeding Orders
-  public static readonly DEFAULT_AKNU_PROGRAMMES: ParsedCourseItem[] = [
-    {
-      courseCode: 'BSC-AI',
-      courseName: 'B Sc Honours(Artificial Intelligence)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Artificial Intelligence',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 25,
-      convenorQuota: 18,
-      managementQuota: 7,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BCOM-GEN',
-      courseName: 'B Com Honours(General)',
-      degreeType: 'B.Com Honours',
-      branch: 'General',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 20,
-      convenorQuota: 14,
-      managementQuota: 6,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BA-ECON',
-      courseName: 'B A Honours(Economics)',
-      degreeType: 'B.A Honours',
-      branch: 'Economics',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 30,
-      convenorQuota: 21,
-      managementQuota: 9,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-ZOO',
-      courseName: 'B Sc Honours(Zoology)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Zoology',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 30,
-      convenorQuota: 21,
-      managementQuota: 9,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BCOM-CA',
-      courseName: 'B Com Honours(Computer Applications)',
-      degreeType: 'B.Com Honours',
-      branch: 'Computer Applications',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 124,
-      convenorQuota: 87,
-      managementQuota: 37,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BVOC-AQUA',
-      courseName: 'B Voc Honours(Commercial Aquaculture)',
-      degreeType: 'B.Voc Honours',
-      branch: 'Commercial Aquaculture',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 50,
-      convenorQuota: 35,
-      managementQuota: 15,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-FISH',
-      courseName: 'B Sc Honours(Fisheries)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Fisheries',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 80,
-      convenorQuota: 56,
-      managementQuota: 24,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BCOM-GEN-2',
-      courseName: 'B Com Honours(General) - Sec B',
-      degreeType: 'B.Com Honours',
-      branch: 'General',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 60,
-      convenorQuota: 42,
-      managementQuota: 18,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-DS',
-      courseName: 'B Sc Honours(Data Science)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Data Science',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 25,
-      convenorQuota: 18,
-      managementQuota: 7,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BA-POL',
-      courseName: 'B A Honours(Political Science)',
-      degreeType: 'B.A Honours',
-      branch: 'Political Science',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 30,
-      convenorQuota: 21,
-      managementQuota: 9,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-CS',
-      courseName: 'B Sc Honours(Computer Science)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Computer Science',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 98,
-      convenorQuota: 69,
-      managementQuota: 29,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-CHEM-1',
-      courseName: 'B Sc Honours(Chemistry)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Chemistry',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 30,
-      convenorQuota: 21,
-      managementQuota: 9,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-ELEC',
-      courseName: 'B Sc Honours(Electronics)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Electronics',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 24,
-      convenorQuota: 17,
-      managementQuota: 7,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-MATH',
-      courseName: 'B Sc Honours(Mathematics)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Mathematics',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 20,
-      convenorQuota: 14,
-      managementQuota: 6,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-PHY',
-      courseName: 'B Sc Honours(Physics)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Physics',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 45,
-      convenorQuota: 32,
-      managementQuota: 13,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-BIOCHEM',
-      courseName: 'B Sc Honours(Biochemistry)',
-      degreeType: 'B.Sc Honours',
-      branch: 'Biochemistry',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 30,
-      convenorQuota: 21,
-      managementQuota: 9,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BA-SKT',
-      courseName: 'B A Honours(Special Sanskrit)',
-      degreeType: 'B.A Honours',
-      branch: 'Special Sanskrit',
-      stream: 'UG',
-      medium: 'sanskrit',
-      nature: 'Conditional',
-      sanctionedIntake: 30,
-      convenorQuota: 21,
-      managementQuota: 9,
-      spotAdmission: 0,
-    },
-    {
-      courseCode: 'BSC-CHEM-2',
-      courseName: 'B Sc Honours(Chemistry) - Sec B',
-      degreeType: 'B.Sc Honours',
-      branch: 'Chemistry',
-      stream: 'UG',
-      medium: 'English',
-      nature: 'Conditional',
-      sanctionedIntake: 20,
-      convenorQuota: 14,
-      managementQuota: 6,
-      spotAdmission: 0,
-    },
-  ];
 
   public static readonly OFFICIAL_CONDITIONS: string[] = [
     '1 These orders shall be in force for a period of one academic year as indicated in the subject, if the College is permitted to function in rented building. The management should renew their affiliation in each academic year until permanent affiliation is granted.',
@@ -304,6 +68,70 @@ export class ProceedingsPdfParserService {
   ];
 
   /**
+   * Normalizes course names so duplicate appearances (e.g. separate sections,
+   * different case or whitespace, parenthesis format) are identified as the same course.
+   */
+  public static normalizeCourseKey(name: string): string {
+    return (name || '')
+      .toLowerCase()
+      .replace(/\s*-\s*sec\s*[a-z0-9]+/gi, '')
+      .replace(/\s*-\s*section\s*[a-z0-9]+/gi, '')
+      .replace(/\s*\(\s*sec\s*[a-z0-9]+\s*\)/gi, '')
+      .replace(/[^a-z0-9]/g, '');
+  }
+
+  /**
+   * Cleans course display name, standardizing parentheses
+   */
+  public static cleanCourseName(name: string): string {
+    let clean = (name || '')
+      .replace(/\s*-\s*sec\s*[a-z0-9]+/gi, '')
+      .replace(/\s*-\s*section\s*[a-z0-9]+/gi, '')
+      .replace(/\s*\(\s*sec\s*[a-z0-9]+\s*\)/gi, '')
+      .trim();
+    // Standardize spacing: e.g. "B Sc Honours (Chemistry)" -> "B Sc Honours(Chemistry)"
+    clean = clean.replace(/Honours\s+\(/gi, 'Honours(');
+    return clean;
+  }
+
+  /**
+   * Aggregates duplicate courses appearing in a proceeding order.
+   * If a course like "B Sc Honours(Chemistry)" appears multiple times (e.g. 25 + 25, or 48 + 50),
+   * their sanctioned intakes are summed up, and convenor (70%) and management (30%) quotas are updated.
+   */
+  public static aggregateCourses(items: ParsedCourseItem[]): ParsedCourseItem[] {
+    const map = new Map<string, ParsedCourseItem>();
+
+    for (const item of items) {
+      const cleanName = ProceedingsPdfParserService.cleanCourseName(item.courseName);
+      const key = ProceedingsPdfParserService.normalizeCourseKey(cleanName);
+
+      if (map.has(key)) {
+        const existing = map.get(key)!;
+        existing.sanctionedIntake += Number(item.sanctionedIntake) || 0;
+        existing.convenorQuota = Math.round(existing.sanctionedIntake * 0.7);
+        existing.managementQuota = existing.sanctionedIntake - existing.convenorQuota;
+        existing.spotAdmission = (existing.spotAdmission || 0) + (Number(item.spotAdmission) || 0);
+      } else {
+        const intake = Number(item.sanctionedIntake) || 0;
+        const cq = item.convenorQuota !== undefined ? Number(item.convenorQuota) : Math.round(intake * 0.7);
+        const mq = item.managementQuota !== undefined ? Number(item.managementQuota) : (intake - cq);
+
+        map.set(key, {
+          ...item,
+          courseName: cleanName,
+          sanctionedIntake: intake,
+          convenorQuota: cq,
+          managementQuota: mq,
+          spotAdmission: Number(item.spotAdmission) || 0,
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }
+
+  /**
    * Extracts text from raw PDF buffer without external binary dependencies
    */
   public extractRawTextFromBuffer(buffer: Buffer): string {
@@ -331,16 +159,24 @@ export class ProceedingsPdfParserService {
 
         const uncompressedText = uncompressed.toString('latin1');
 
-        // Extract PDF text literals between parentheses (text) or inside BT ... ET blocks
-        const textLiteralRegex = /\(((?:\\\(|\\\)|[^)])*)\)/g;
+        // Extract both parenthesized text literals `(text)` and hex-encoded strings `<hex>` inside BT..ET / TJ blocks
+        const tokenRegex = /\(((?:\\\(|\\\)|[^)])*)\)|<([0-9a-fA-F]{2,})>/g;
         let textMatch: RegExpExecArray | null;
-        while ((textMatch = textLiteralRegex.exec(uncompressedText)) !== null) {
-          const cleanStr = textMatch[1].replace(/\\([()\\])/g, '$1');
-          if (cleanStr.length > 1 && /[a-zA-Z0-9]/.test(cleanStr)) {
-            extracted += cleanStr + ' ';
+        let lineBuf = '';
+        while ((textMatch = tokenRegex.exec(uncompressedText)) !== null) {
+          let piece = '';
+          if (textMatch[1] !== undefined) {
+            piece = textMatch[1].replace(/\\([()\\])/g, '$1');
+          } else if (textMatch[2] !== undefined && textMatch[2].length % 2 === 0) {
+            piece = Buffer.from(textMatch[2], 'hex').toString('latin1');
+          }
+          if (piece && /[\x20-\x7e]/.test(piece)) {
+            lineBuf += piece;
           }
         }
-        extracted += '\n';
+        if (lineBuf.trim()) {
+          extracted += lineBuf.replace(/\s+/g, ' ').trim() + '\n';
+        }
       }
 
       return extracted;
@@ -362,7 +198,7 @@ export class ProceedingsPdfParserService {
 
     // 1. Proceeding Number
     // Pattern: No. AKNU/CDC/UG/Cond.Affl/2026-27/14469
-    let proceedingNumber = 'No. AKNU/CDC/UG/Cond.Affl/2026-27/14469';
+    let proceedingNumber = '';
     const procMatch = rawText.match(/AKNU\/CDC\/([A-Z_]+)\/[A-Za-z0-9\.\-]+\/(\d{4}-\d{2})\/(\d+)/i) ||
                       rawText.match(/AKNU\/CDC\/[^\s\n]+/i);
     if (procMatch) {
@@ -377,9 +213,12 @@ export class ProceedingsPdfParserService {
     if (yearMatch) {
       academicYear = yearMatch[0];
     }
+    if (!proceedingNumber) {
+      proceedingNumber = `No. AKNU/CDC/UG/Cond.Affl/${academicYear}/${Date.now().toString().slice(-5)}`;
+    }
 
     // 3. Date
-    let dateOfOrder = '17/08/2026';
+    let dateOfOrder = '';
     const dateMatch = rawText.match(/Date:\s*(\d{2}[\/\-]\d{2}[\/\-]\d{4})/i) ||
                       rawText.match(/(\d{2}[\/\-]\d{2}[\/\-]\d{4})/);
     if (dateMatch) {
@@ -393,31 +232,51 @@ export class ProceedingsPdfParserService {
     else if (proceedingNumber.includes('/EDU/')) stream = 'EDUCATION';
     else if (proceedingNumber.includes('/MBA/')) stream = 'MBA_MCA';
 
-    // 5. College Details
-    const collegeName = hintCollege?.name || 'KGRL DEGREE COLLEGE BHIMAVARAM';
-    const collegeAddress = hintCollege?.address || '19-16-117/3, Bhimavaram, Dist- West Godavari, Pincode-534201';
+    // 5. College Details from PDF text or hintCollege
+    const toPrincipalMatch = rawText.match(/To\s+The\s+Principal\s+([A-Za-z0-9\s\.\(\)&,\-]+?)(?=\s+Copy\s+to|\n|$)/i);
+    const codeInTextMatch = rawText.match(/College\s*Code\s*[:\-]?\s*([A-Za-z0-9]+)/i);
+    const detectedCollegeName = toPrincipalMatch ? toPrincipalMatch[1].trim() : undefined;
+    const detectedCollegeCode = codeInTextMatch ? codeInTextMatch[1].trim() : undefined;
+
+    const collegeName = hintCollege?.name || detectedCollegeName || '';
+    const collegeAddress = hintCollege?.address || '';
 
     // 6. Parse Course Intake Matrix
-    // Check if rawText contains parsed program tokens
-    const parsedItems: ParsedCourseItem[] = [];
-    const courseRegex = /(B\s*Sc|B\s*Com|B\s*A|B\s*Voc|M\s*Sc|M\s*Com|M\s*A|MBA|MCA)\s*Honours\s*\(([^)]+)\)\s*(?:Conditional|Permanent)?\s*([a-zA-Z]+)?\s*(\d+)/gi;
+    const rawParsedItems: ParsedCourseItem[] = [];
 
+    // Pass 1: Match standard AKNU proceeding tabular rows:
+    // e.g. "DEGREE ACADEMIC B Sc Honours(Chemistry) Conditional English 25"
+    // or "DEGREE ACADEMIC BCA Honours Conditional English 60"
+    const tableRowRegex = /DEGREE\s+[A-Z]+\s+([A-Za-z0-9\s\.\(\)\&/\-]+?)\s+(Conditional|Permanent|Temporary)\s+([A-Za-z]+)\s+(\d+)/gi;
     let m: RegExpExecArray | null;
-    while ((m = courseRegex.exec(rawText)) !== null) {
-      const deg = m[1].replace(/\s+/g, ' ').trim() + ' Honours';
-      const branch = m[2].trim();
-      const medium = m[3] || 'English';
+
+    while ((m = tableRowRegex.exec(rawText)) !== null) {
+      const rawCourseName = m[1].trim();
+      const nature = m[2].trim();
+      const medium = m[3].trim() || 'English';
       const intake = parseInt(m[4], 10) || 60;
+
+      let deg = 'Degree';
+      let branch = rawCourseName;
+      const parenMatch = rawCourseName.match(/^([^(]+)\(([^)]+)\)$/);
+      if (parenMatch) {
+        deg = parenMatch[1].trim();
+        branch = parenMatch[2].trim();
+      } else if (/honours/i.test(rawCourseName)) {
+        deg = rawCourseName;
+        branch = rawCourseName.replace(/honours/i, '').trim() || rawCourseName;
+      }
+
       const code = `${deg.substring(0, 4)}-${branch.substring(0, 4)}`.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-      parsedItems.push({
+      rawParsedItems.push({
         courseCode: code,
-        courseName: `${deg}(${branch})`,
+        courseName: rawCourseName,
         degreeType: deg,
         branch,
         stream,
         medium,
-        nature: 'Conditional',
+        nature,
         sanctionedIntake: intake,
         convenorQuota: Math.round(intake * 0.7),
         managementQuota: Math.round(intake * 0.3),
@@ -425,8 +284,37 @@ export class ProceedingsPdfParserService {
       });
     }
 
-    // If text inside scanned streams didn't yield all rows, fallback to standard AKNU 18 single-major schedule
-    const finalItems = parsedItems.length >= 5 ? parsedItems : ProceedingsPdfParserService.DEFAULT_AKNU_PROGRAMMES;
+    // Pass 2: Fallback if tableRowRegex didn't match any items
+    if (rawParsedItems.length === 0) {
+      const courseFallbackRegex = /(B\s*Sc|B\s*Com|B\s*A|B\s*Voc|BCA|BBA|M\s*Sc|M\s*Com|M\s*A|MBA|MCA)\s*Honours(?:\s*\(([^)]+)\))?\s*(?:Conditional|Permanent|Temporary)?\s*([a-zA-Z]+)?\s*(\d+)/gi;
+      let fm: RegExpExecArray | null;
+      while ((fm = courseFallbackRegex.exec(rawText)) !== null) {
+        const deg = fm[1].replace(/\s+/g, ' ').trim() + ' Honours';
+        const branch = (fm[2] || fm[1]).trim();
+        const medium = fm[3] || 'English';
+        const intake = parseInt(fm[4], 10) || 60;
+        const code = `${deg.substring(0, 4)}-${branch.substring(0, 4)}`.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const fullName = fm[2] ? `${deg}(${branch})` : `${deg}`;
+
+        rawParsedItems.push({
+          courseCode: code,
+          courseName: fullName,
+          degreeType: deg,
+          branch,
+          stream,
+          medium,
+          nature: 'Conditional',
+          sanctionedIntake: intake,
+          convenorQuota: Math.round(intake * 0.7),
+          managementQuota: Math.round(intake * 0.3),
+          spotAdmission: 0,
+        });
+      }
+    }
+
+    // 7. Aggregate duplicate course occurrences by summing their intakes!
+    // Example: "B Sc Honours(Chemistry)" appearing multiple times -> intake is summed (e.g. 25 + 25 = 50)
+    const finalItems = ProceedingsPdfParserService.aggregateCourses(rawParsedItems);
     const totalSanctionedIntake = finalItems.reduce((sum, item) => sum + item.sanctionedIntake, 0);
 
     return {
@@ -439,11 +327,13 @@ export class ProceedingsPdfParserService {
       collegeAddress,
       collegeCategory: 'Co-Education',
       minorityStatus: 'No',
+      detectedCollegeCode,
+      detectedCollegeName,
       totalSanctionedIntake,
       items: finalItems,
       conditions: ProceedingsPdfParserService.OFFICIAL_CONDITIONS,
       viceChancellor: 'PROF S PRASANNA SREE',
-      signatory: 'KANDADAI VENKATACHARYA SWAMY, Mon, Aug 17, 2026 12:07:39 IST',
+      signatory: 'KANDADAI VENKATACHARYA SWAMY',
       rawText: rawText.substring(0, 500),
     };
   }

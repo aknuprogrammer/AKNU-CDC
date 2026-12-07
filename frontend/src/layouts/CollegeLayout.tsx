@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
+import { Outlet, useNavigate, useLocation, Link, Navigate } from 'react-router-dom';
 import {
   Layout,
   Menu,
@@ -36,7 +36,7 @@ const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
 
 export const CollegeLayout: React.FC = () => {
-  const { user, college, logout } = useAuth();
+  const { user, college, isAuthenticated, isLoading, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
@@ -50,6 +50,13 @@ export const CollegeLayout: React.FC = () => {
       }).catch(() => {});
     }
   }, [college?.id]);
+
+  if (!isLoading && !isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!isLoading && user && user.role !== 'COLLEGE_PRINCIPAL' && user.role !== 'COLLEGE_STAFF') {
+    return <Navigate to="/university/dashboard" replace />;
+  }
 
   const courseList = collegeData?.courses || college?.courses || [];
 
@@ -210,18 +217,18 @@ export const CollegeLayout: React.FC = () => {
               fontSize: '16px',
             }}
           >
-            {college?.code || '001'}
+            {college?.code || '—'}
           </div>
           <div style={{ lineHeight: '1.25' }}>
             <div style={{ color: '#fff', fontSize: '15px', fontWeight: 700, lineHeight: 1.25 }}>
-              {college?.name || 'Government Degree College (Autonomous), Rajamahendravaram'}
+              {college?.name || 'College Portal'}
             </div>
             <Space size="small" style={{ marginTop: '4px' }} wrap>
               <Tag color="cyan" style={{ fontSize: '10px', padding: '0 4px', margin: 0 }}>
-                {college?.type || 'GOVERNMENT'}
+                {college?.type || '—'}
               </Tag>
               <Tag color="geekblue" style={{ fontSize: '10px', padding: '0 4px', margin: 0 }}>
-                {college?.location || 'RURAL'}
+                {college?.location || '—'}
               </Tag>
               {college?.isAutonomous && (
                 <Tag color="purple" style={{ fontSize: '10px', padding: '0 4px', margin: 0 }}>
@@ -234,7 +241,7 @@ export const CollegeLayout: React.FC = () => {
                 </Tag>
               )}
               <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: '11px' }}>
-                {college?.district || 'East Godavari'}
+                {college?.district || ''}
               </Text>
             </Space>
           </div>
@@ -248,7 +255,7 @@ export const CollegeLayout: React.FC = () => {
             </Avatar>
             <div style={{ lineHeight: 1.2 }}>
               <div style={{ color: '#fff', fontSize: '13px', fontWeight: 600 }}>{user?.name || 'Principal'}</div>
-              <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: '11px' }}>College Code: {college?.code || '001'}</div>
+              <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: '11px' }}>College Code: {college?.code || '—'}</div>
             </div>
           </Space>
 

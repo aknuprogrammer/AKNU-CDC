@@ -63,8 +63,8 @@ export const CollegeReportsPage: React.FC = () => {
   const totalStudents = students.length;
   const femaleCount = students.filter((s) => s.gender === 'FEMALE').length;
   const maleCount = students.filter((s) => s.gender === 'MALE').length;
-  const femalePercent = totalStudents > 0 ? Math.round((femaleCount / totalStudents) * 100) : 52;
-  const gpi = maleCount > 0 ? (femaleCount / maleCount).toFixed(2) : '1.05';
+  const femalePercent = totalStudents > 0 ? Math.round((femaleCount / totalStudents) * 100) : 0;
+  const gpi = maleCount > 0 ? (femaleCount / maleCount).toFixed(2) : '0.00';
 
   const scCount = students.filter((s) => s.category === 'SC').length;
   const stCount = students.filter((s) => s.category === 'ST').length;
@@ -180,17 +180,17 @@ export const CollegeReportsPage: React.FC = () => {
               children: (
                 <div>
                   <Descriptions bordered size="small" column={{ xs: 1, sm: 2, md: 3 }} style={{ marginBottom: 16 }}>
-                    <Descriptions.Item label="AISHE Institution Code">C-24159</Descriptions.Item>
+                    <Descriptions.Item label="AISHE Institution Code">{college?.code ? `C-${college.code}` : '—'}</Descriptions.Item>
                     <Descriptions.Item label="Affiliating University">Adikavi Nannaya University</Descriptions.Item>
                     <Descriptions.Item label="Survey Year">2026-2027</Descriptions.Item>
-                    <Descriptions.Item label="College Code">{college?.code}</Descriptions.Item>
-                    <Descriptions.Item label="Institution Name">{college?.name}</Descriptions.Item>
+                    <Descriptions.Item label="College Code">{college?.code || '—'}</Descriptions.Item>
+                    <Descriptions.Item label="Institution Name">{college?.name || '—'}</Descriptions.Item>
                     <Descriptions.Item label="Institution Category">
-                      <Tag color="cyan">{college?.type || 'UNAIDED'}</Tag>
+                      <Tag color="cyan">{college?.type || '—'}</Tag>
                     </Descriptions.Item>
-                    <Descriptions.Item label="District">{college?.district || 'East Godavari'}</Descriptions.Item>
+                    <Descriptions.Item label="District">{college?.district || '—'}</Descriptions.Item>
                     <Descriptions.Item label="Location">
-                      <Tag>{college?.location || 'RURAL'}</Tag>
+                      <Tag>{college?.location || '—'}</Tag>
                     </Descriptions.Item>
                     <Descriptions.Item label="Data Verification">
                       <Tag color="success">
@@ -207,12 +207,12 @@ export const CollegeReportsPage: React.FC = () => {
                             <WomanOutlined style={{ color: '#eb2f96' }} /> Female: {femaleCount} ({femalePercent}%)
                           </Text>
                           <Text>
-                            <ManOutlined style={{ color: '#1890ff' }} /> Male: {maleCount} ({100 - femalePercent}%)
+                            <ManOutlined style={{ color: '#1890ff' }} /> Male: {maleCount} ({totalStudents > 0 ? 100 - femalePercent : 0}%)
                           </Text>
                         </div>
                         <Progress
                           percent={femalePercent}
-                          success={{ percent: 100 - femalePercent }}
+                          success={{ percent: totalStudents > 0 ? 100 - femalePercent : 0 }}
                           showInfo={false}
                           strokeColor="#eb2f96"
                           trailColor="#1890ff"

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
+import { Outlet, useNavigate, useLocation, Link, Navigate } from 'react-router-dom';
 import {
   Layout,
   Menu,
@@ -38,10 +38,17 @@ const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
 
 export const UniversityLayout: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
+
+  if (!isLoading && !isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!isLoading && (user?.role === 'COLLEGE_PRINCIPAL' || user?.role === 'COLLEGE_STAFF')) {
+    return <Navigate to="/college/dashboard" replace />;
+  }
 
   const navItems = [
     {
