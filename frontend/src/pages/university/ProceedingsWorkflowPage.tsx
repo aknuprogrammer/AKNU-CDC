@@ -33,7 +33,7 @@ import { Proceeding, College } from '../../api/types';
 import { useAuth } from '../../context/AuthContext';
 
 const { Title, Text, Paragraph } = Typography;
-
+           
 const ACADEMIC_YEAR_OPTIONS = Array.from({ length: 20 }, (_, i) => {
   const startYear = 2015 + i;
   const endYearShort = String((startYear + 1) % 100).padStart(2, '0');
