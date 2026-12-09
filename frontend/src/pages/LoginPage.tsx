@@ -83,7 +83,7 @@ export const LoginPage: React.FC = () => {
 
       if (res.data.mustChangePassword) {
         setIsPasswordUpdateMode(true);
-        setPendingIdentifier(res.data.identifier || collegeId.trim());
+        setPendingIdentifier(res.data.collegeCode || res.data.identifier || collegeId.trim());
         setPendingCollegeName(res.data.collegeName || 'Affiliated College');
         message.info(res.data.message || 'First-time login detected. Please create your permanent password.');
       } else {

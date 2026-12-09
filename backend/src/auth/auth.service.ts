@@ -197,23 +197,46 @@ export class AuthService {
     };
   }
 
-  async collegePasswordLogin(identifier: string, password: string) {
-    const cleanId = identifier.trim().toLowerCase();
-
-    // Find college by code, email or phone
+  private findCollegeByIdentifier(identifier: string) {
+    const cleanId = (identifier || '').trim().toLowerCase();
     let college = mockDb.colleges.find(
       (c) =>
-        c.code.toLowerCase() === cleanId ||
-        c.principalEmail.toLowerCase() === cleanId ||
-        c.principalMobile === cleanId,
+        (c.code || '').trim().toLowerCase() === cleanId ||
+        (c.principalEmail || '').trim().toLowerCase() === cleanId ||
+        (c.principalMobile || '').trim() === cleanId,
     );
 
     if (!college) {
-      const userMatch = mockDb.users.find((u) => u.email.toLowerCase() === cleanId || u.phone === cleanId);
+      const userMatch = mockDb.users.find(
+        (u) => (u.email || '').trim().toLowerCase() === cleanId || (u.phone || '').trim() === cleanId,
+      );
       if (userMatch && userMatch.collegeId) {
         college = mockDb.colleges.find((c) => c.id === userMatch.collegeId);
       }
     }
+
+    return college;
+  }
+
+  private isValidFirstTimeTempPassword(password: string, college: any, user: any): boolean {
+    const cleanPass = (password || '').trim();
+    const code = (college.code || '').trim();
+    const candidates = new Set<string>(
+      [
+        `Aknu@${code}`,
+        `Aknu@${code.toUpperCase()}`,
+        `Aknu@${code.toLowerCase()}`,
+        college.tempPassword,
+        user?.tempPassword,
+      ]
+        .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+        .map((p) => p.trim()),
+    );
+    return candidates.has(cleanPass);
+  }
+
+  async collegePasswordLogin(identifier: string, password: string) {
+    const college = this.findCollegeByIdentifier(identifier);
 
     if (!college) {
       throw new BadRequestException(
@@ -221,11 +244,13 @@ export class AuthService {
       );
     }
 
+    const cleanCode = (college.code || '').trim();
+
     // Find principal user
     let user = mockDb.users.find((u) => u.collegeId === college.id);
     if (!user) {
       user = {
-        id: `usr-col-${college.code.toLowerCase()}`,
+        id: `usr-col-${cleanCode.toLowerCase()}`,
         email: college.principalEmail,
         phone: college.principalMobile,
         name: college.principalName,
@@ -233,7 +258,7 @@ export class AuthService {
         courseSection: 'ALL',
         collegeId: college.id,
         isActive: true,
-        tempPassword: college.tempPassword || `Aknu@${college.code}`,
+        tempPassword: college.tempPassword || `Aknu@${cleanCode}`,
         mustChangePassword: college.mustChangePassword !== false,
       };
       mockDb.users.push(user);
@@ -242,19 +267,20 @@ export class AuthService {
       user.name = college.principalName;
     }
 
-    const expectedTempPassword = user.tempPassword || college.tempPassword || `Aknu@${college.code}`;
     const mustChange = user.mustChangePassword !== false;
 
     if (mustChange) {
-      // First-time login: verify against temporary password
-      if (password !== expectedTempPassword) {
-        throw new UnauthorizedException('Invalid temporary password. Please check your credentials.');
+      // First-time login: verify against temporary password (always supports Aknu@<CollegeCode>)
+      if (!this.isValidFirstTimeTempPassword(password, college, user)) {
+        throw new UnauthorizedException(
+          `Invalid temporary password. For first-time login, please use Aknu@${cleanCode}.`,
+        );
       }
       return {
         success: true,
         mustChangePassword: true,
-        identifier: college.principalEmail,
-        collegeCode: college.code,
+        identifier: cleanCode,
+        collegeCode: cleanCode,
         collegeName: college.name,
         message: 'First time login. Please create a new permanent password.',
       };
@@ -311,29 +337,17 @@ export class AuthService {
   }
 
   async collegeUpdatePassword(identifier: string, currentPassword: string, newPassword: string) {
-    const cleanId = identifier.trim().toLowerCase();
-    let college = mockDb.colleges.find(
-      (c) =>
-        c.code.toLowerCase() === cleanId ||
-        c.principalEmail.toLowerCase() === cleanId ||
-        c.principalMobile === cleanId,
-    );
-
-    if (!college) {
-      const userMatch = mockDb.users.find((u) => u.email.toLowerCase() === cleanId || u.phone === cleanId);
-      if (userMatch && userMatch.collegeId) {
-        college = mockDb.colleges.find((c) => c.id === userMatch.collegeId);
-      }
-    }
+    const college = this.findCollegeByIdentifier(identifier);
 
     if (!college) {
       throw new BadRequestException(`College with identifier "${identifier}" not found.`);
     }
 
+    const cleanCode = (college.code || '').trim();
     let user = mockDb.users.find((u) => u.collegeId === college.id);
     if (!user) {
       user = {
-        id: `usr-col-${college.code.toLowerCase()}`,
+        id: `usr-col-${cleanCode.toLowerCase()}`,
         email: college.principalEmail,
         phone: college.principalMobile,
         name: `${college.principalName} (Principal)`,
@@ -341,17 +355,18 @@ export class AuthService {
         courseSection: 'ALL',
         collegeId: college.id,
         isActive: true,
-        tempPassword: college.tempPassword || `Aknu@${college.code}`,
+        tempPassword: college.tempPassword || `Aknu@${cleanCode}`,
         mustChangePassword: true,
       };
       mockDb.users.push(user);
     }
 
-    const expectedCurrentPassword = user.mustChangePassword !== false
-      ? (user.tempPassword || college.tempPassword || `Aknu@${college.code}`)
-      : user.password;
+    const isVerified =
+      user.mustChangePassword !== false
+        ? this.isValidFirstTimeTempPassword(currentPassword, college, user)
+        : currentPassword === user.password;
 
-    if (currentPassword !== expectedCurrentPassword) {
+    if (!isVerified) {
       throw new UnauthorizedException('Current temporary password verification failed.');
     }
 

@@ -87,7 +87,7 @@ export class CollegesService {
   }
 
   create(data: Partial<MockCollege>) {
-    const code = (data.code || `${mockDb.colleges.length + 1}`.padStart(3, '0')).toUpperCase();
+    const code = String(data.code || `${mockDb.colleges.length + 1}`.padStart(3, '0')).trim().toUpperCase();
     const tempPassword = data.tempPassword || `Aknu@${code}`;
     const principalName = data.principalName?.trim() || '';
     const principalMobile = data.principalMobile?.trim() || '';
@@ -177,7 +177,7 @@ export class CollegesService {
     };
     mockDb.colleges.push(newCollege);
 
-    // Automatically provision Principal login for this newly created college
+    // Automatically provision or sync Principal login for this college
     const existingUser = mockDb.users.find((u) => u.collegeId === newCollege.id);
     if (!existingUser) {
       mockDb.users.push({
@@ -192,6 +192,13 @@ export class CollegesService {
         tempPassword: tempPassword,
         mustChangePassword: true,
       });
+    } else {
+      existingUser.email = newCollege.principalEmail;
+      existingUser.phone = newCollege.principalMobile;
+      existingUser.name = `${newCollege.principalName} (Principal)`;
+      if (existingUser.mustChangePassword !== false) {
+        existingUser.tempPassword = tempPassword;
+      }
     }
 
     mockDb.save();
@@ -353,15 +360,34 @@ export class CollegesService {
       courseIds = (data as any).programs.split(/[;,|]/).map((s: string) => s.trim()).filter(Boolean);
     }
 
+    const previousCode = mockDb.colleges[index].code;
+    const normalizedCode = data.code !== undefined ? String(data.code).trim().toUpperCase() : previousCode;
+
     mockDb.colleges[index] = {
       ...mockDb.colleges[index],
       ...data,
+      code: normalizedCode,
       ...(courseIds !== undefined ? { courseIds } : {}),
       ...(data.courseIntakes !== undefined ? { courseIntakes: data.courseIntakes } : {}),
       ...(data.streams !== undefined ? { streams: data.streams } : {}),
     };
 
     const updated = mockDb.colleges[index];
+    if (updated.mustChangePassword !== false && !data.tempPassword) {
+      updated.tempPassword = `Aknu@${updated.code}`;
+    }
+
+    // Keep linked Principal user synchronized with updated college details and code
+    const linkedUser = mockDb.users.find((u) => u.collegeId === updated.id);
+    if (linkedUser) {
+      if (updated.principalEmail) linkedUser.email = updated.principalEmail;
+      if (updated.principalMobile) linkedUser.phone = updated.principalMobile;
+      if (updated.principalName) linkedUser.name = `${updated.principalName} (Principal)`;
+      if (linkedUser.mustChangePassword !== false) {
+        linkedUser.tempPassword = updated.tempPassword || `Aknu@${updated.code}`;
+      }
+    }
+
     mockDb.save();
     const courses = (updated.courseIds && updated.courseIds.length > 0)
       ? mockDb.courses.filter((crs) => updated.courseIds?.includes(crs.id) || updated.courseIds?.includes(crs.code))
@@ -379,6 +405,7 @@ export class CollegesService {
       throw new NotFoundException(`College ${id} not found`);
     }
     const removed = mockDb.colleges.splice(index, 1)[0];
+    mockDb.users = mockDb.users.filter((u) => u.collegeId !== removed.id);
     mockDb.save();
     return { success: true, removed };
   }
